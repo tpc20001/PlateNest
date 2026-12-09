@@ -1,18 +1,19 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.23';
+const VERSION = '0.0.24';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
-const LS = { get(k, d) { try { const v = localStorage.getItem('pn_' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { try { localStorage.setItem('pn_' + k, JSON.stringify(v)) } catch (e) { } if (window.PNSync) PNSync(k, v) } };
+const LS = { get(k, d) { if (window.PN_WEB && k !== 'sheets') return d; try { const v = localStorage.getItem('pn_' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { if (window.PN_WEB && k !== 'sheets') return; try { localStorage.setItem('pn_' + k, JSON.stringify(v)) } catch (e) { } if (window.PNSync) PNSync(k, v) } };
 const L = (m, lvl) => window.LOGX && LOGX.add(m, lvl);
 const COLORS = ['#43d9ff', '#f0ad4e', '#45d483', '#ff6b9a', '#b18cff', '#ffd84d', '#4dd0c8', '#ff8a4d'];
 const S = {
   parts: [], files: {}, mode: 'qty',       // 只有「每個零件指定數量」（使用者把其他算法都拿掉了）
   fillRest: LS.get('fillRest', true),
   tgtMin: LS.get('tgtMin', ''), tgtMax: LS.get('tgtMax', ''), sortBy: LS.get('sortBy', 'cost'),
-  sheets: LS.get('sheets', [{ name: '電木 300×80', L: 300, W: 80, border: 3 }, { name: '碳纖 300×200', L: 300, W: 200, border: 5 }, { name: '碳纖 400×300', L: 400, W: 300, border: 5 }]),
+  sheets: LS.get('sheets', WEB ? [{ name: '500×400', L: 500, W: 400, border: 5 }, { name: '400×300', L: 400, W: 300, border: 5 }, { name: '300×200', L: 300, W: 200, border: 5 }]
+    : [{ name: '電木 300×80', L: 300, W: 80, border: 3 }, { name: '碳纖 300×200', L: 300, W: 200, border: 5 }, { name: '碳纖 400×300', L: 400, W: 300, border: 5 }]),
   cur: LS.get('cur', 0), tool: LS.get('tool', 1.49), sp: LS.get('sp', 3), res: LS.get('res', 0.5), pairs: LS.get('pairs', true), neatLvl: LS.get('neatLvl', LS.get('neat', false) ? 1 : 0), ban: LS.get('ban', {}), result: null, compare: null,
 };
 $('#ver').textContent = VERSION;
@@ -166,10 +167,16 @@ function sizeSheetsBox() {
   const full = $('#sheets').getBoundingClientRect().height + 2, saved = LS.get('sheetsH', 0);
   box.style.height = Math.min(full, Math.max(sheetsRowsH(3), saved || sheetsRowsH(5))) + 'px';
 }
+/** 網頁版：板材名稱自動＝長×寬（同尺寸就加 -2、-3） */
+function webName(s) { let n = `${s.L}×${s.W}`, k = 2; const base = n; while (S.sheets.some(x => x !== s && x.name === n)) n = `${base}-${k++}`; s.name = n }
 function drawSheets() {
   const ed = sheetEdit;
   $('#sheetEditBar').innerHTML = ed ? `<span class="mut">勾要處理的板材：</span><button class="sm" id="seAll">全選</button><button class="sm" id="seDup" ${sheetSel.size ? '' : 'disabled'}>📄 複製（${sheetSel.size}）</button><button class="sm danger" id="seDel" ${sheetSel.size ? '' : 'disabled'}>🗑 刪除（${sheetSel.size}）</button><button class="sm acc" id="seDone">完成</button>` : '<button class="sm ghost" id="seEdit">✏️ 編輯</button>';
-  $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th title="勾的才會拿來比較">比較</th><th>名稱</th><th>長 X</th><th>寬 Y</th><th title="最外圍不能用的寬度">外圍</th><th title="還有幾片；空白＝不限（可以叫貨）">庫存</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
+  if (WEB) $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th>用</th><th>長</th><th>寬</th><th>留邊</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
+   ${ed ? `<td><input type="checkbox" data-sel="${i}" ${sheetSel.has(i) ? 'checked' : ''} style="accent-color:var(--bad)"></td>` : ''}<td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td>
+   <td><input data-s="L" data-i="${i}" value="${s.L}" inputmode="decimal" style="width:64px"></td><td><input data-s="W" data-i="${i}" value="${s.W}" inputmode="decimal" style="width:64px"></td>
+   <td><input data-s="border" data-i="${i}" value="${s.border}" inputmode="decimal" style="width:48px"></td></tr>` }).join('');
+  else $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th title="勾的才會拿來比較">比較</th><th>名稱</th><th>長 X</th><th>寬 Y</th><th title="最外圍不能用的寬度">外圍</th><th title="還有幾片；空白＝不限（可以叫貨）">庫存</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
    ${ed ? `<td><input type="checkbox" data-sel="${i}" ${sheetSel.has(i) ? 'checked' : ''} style="accent-color:var(--bad)"></td>` : ''}<td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td>
    <td><input data-s="name" data-i="${i}" value="${esc(s.name)}" style="width:120px"></td>
    <td><input data-s="L" data-i="${i}" value="${s.L}" style="width:58px"></td><td><input data-s="W" data-i="${i}" value="${s.W}" style="width:58px"></td>
@@ -178,7 +185,8 @@ function drawSheets() {
    </tr>` }).join('');
   $$('#sheets input[data-on]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.on].on = e.checked; save(); clearTimeout(reorderT); reorderT = setTimeout(reorderSheets, 1000) });
   $$('#sheets input[data-s]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.s;
-    s[k] = k === 'name' ? e.value : k === 'stock' ? stockVal(e) : k === 'price' ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; save() });
+    s[k] = k === 'name' ? e.value : k === 'stock' ? stockVal(e) : k === 'price' ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0;
+    if (WEB && (k === 'L' || k === 'W')) webName(s); save() });
   $$('#sheets input[data-sel]').forEach(e => e.onchange = () => { e.checked ? sheetSel.add(+e.dataset.sel) : sheetSel.delete(+e.dataset.sel); drawSheets() });
   if (ed) {
     $('#seAll').onclick = () => { if (sheetSel.size === S.sheets.length) sheetSel.clear(); else S.sheets.forEach((_, i) => sheetSel.add(i)); drawSheets() };
@@ -312,33 +320,33 @@ function drawOut(keepFocus) {
     const on = S.compare.filter(c => c.sheet.on !== false), off = S.compare.filter(c => c.sheet.on === false);
     const priced = on.every(c => +c.sheet.price > 0);
     const stockOf = sh => !(+sh.stock > 0) ? Infinity : +sh.stock;
-    const head = () => `<tr><th>板材</th><th class="n">一片</th>${S.cmpNeat ? '<th class="n">塞滿的話</th>' : ''}<th class="n">外圍也能用</th>${has ? `<th class="n">要幾片</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}<th class="n">庫存</th>` : ''}</tr>`;
+    const head = () => `<tr><th>板材</th><th class="n">一片</th>${S.cmpNeat ? '<th class="n">塞滿的話</th>' : ''}${WEB ? '' : '<th class="n">外圍也能用</th>'}${has ? `<th class="n">要幾片</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}${WEB ? '' : '<th class="n">庫存</th>'}` : ''}</tr>`;
     const row = c => { const k = cap(c) ? Math.ceil(need / cap(c)) : 0, made = k * cap(c), st = stockOf(c.sheet), b = bannedBy(c.sheet.name);
-      return `<tr class="click ${b.length ? 'ban' : ''}" data-sn="${esc(c.sheet.name)}" title="${b.length ? '🚫 ' + esc(b.join('、')) + ' 不用這種板材（右鍵／長按可以恢復）' : '點一下看排法；右鍵／長按：設定這個零件不用這種板材'}"><td>${esc(c.sheet.name)}　<span class="mut">${c.sheet.L}×${c.sheet.W}${c.sheet.border ? `，外圍 ${c.sheet.border}` : ''}</span></td>
-       <td class="n"><b>${cap(c)}</b> ${u}</td>${S.cmpNeat ? `<td class="n">${dcap(c) ?? '—'}${dcap(c) > cap(c) ? ` <span class="mut">（多 ${dcap(c) - cap(c)}）</span>` : ''}</td>` : ''}<td class="n">${c.sheet.border ? (c.extra > 0 ? `多 ${c.extra} 個` : '一樣') : '—'}</td>
-       ${has ? (cap(c) ? `<td class="n"><b>${k}</b> 片</td><td class="n">${made}</td><td class="n" style="color:${hasMax && made > hiN ? 'var(--warn)' : ''}">${made - need ? '+' + (made - need) : '0'}${hasMax && made > hiN ? ' 超過範圍' : ''}</td>${priced ? `<td class="n">${(k * (+c.sheet.price || 0)).toLocaleString()}</td>` : ''}<td class="n" style="color:${k > st ? 'var(--bad)' : ''}">${st === Infinity ? '不限' : st + (k > st ? `（不夠 ${k - st}）` : '')}</td>` : `<td class="n" colspan="${priced ? 5 : 4}" style="color:var(--bad)">放不下</td>`) : ''}</tr>` };
+      return `<tr class="click ${b.length ? 'ban' : ''}" data-sn="${esc(c.sheet.name)}" title="${b.length ? '🚫 ' + esc(b.join('、')) + ' 不用這種板材（右鍵／長按可以恢復）' : '點一下看排法；右鍵／長按：設定這個零件不用這種板材'}"><td>${esc(c.sheet.name)}${WEB ? '' : `　<span class="mut">${c.sheet.L}×${c.sheet.W}${c.sheet.border ? `，外圍 ${c.sheet.border}` : ''}</span>`}</td>
+       <td class="n"><b>${cap(c)}</b> ${u}</td>${S.cmpNeat ? `<td class="n">${dcap(c) ?? '—'}${dcap(c) > cap(c) ? ` <span class="mut">（多 ${dcap(c) - cap(c)}）</span>` : ''}</td>` : ''}${WEB ? '' : `<td class="n">${c.sheet.border ? (c.extra > 0 ? `多 ${c.extra} 個` : '一樣') : '—'}</td>`}
+       ${has ? (cap(c) ? `<td class="n"><b>${k}</b> 片</td><td class="n">${made}</td><td class="n" style="color:${hasMax && made > hiN ? 'var(--warn)' : ''}">${made - need ? '+' + (made - need) : '0'}${hasMax && made > hiN ? ' 超過範圍' : ''}</td>${priced ? `<td class="n">${(k * (+c.sheet.price || 0)).toLocaleString()}</td>` : ''}${WEB ? '' : `<td class="n" style="color:${k > st ? 'var(--bad)' : ''}">${st === Infinity ? '不限' : st + (k > st ? `（不夠 ${k - st}）` : '')}</td>`}` : `<td class="n" colspan="${(priced ? 5 : 4) - (WEB ? 1 : 0)}" style="color:var(--bad)">放不下</td>`) : ''}</tr>` };
     h += `<h2>⚖ 每種板材一片排幾${u}${has ? `，做 ${need}${hasMax ? '～' + hiN : ''} ${u}要幾片` : ''}</h2><div style="overflow-x:auto"><table>${head()}${on.map(row).join('')}</table></div>
-     <p class="mut" style="font-size:12.5px">點一列 → 用那種板材排、看圖。右鍵（手機長按）→ 設定某個零件不用這種板材。${priced ? '' : '板材填「單價」就能比金額。'}</p><!--RES-->`;
+     <p class="mut webhide" style="font-size:12.5px">點一列 → 用那種板材排、看圖。右鍵（手機長按）→ 設定某個零件不用這種板材。${priced ? '' : '板材填「單價」就能比金額。'}</p><!--RES-->`;
     const optOf = c => ({ name: c.sheet.name, cap: cap(c), area: c.sheet.L * c.sheet.W, price: +c.sheet.price || 0, stock: c.sheet.stock, off: c.sheet.on === false });
     if (has) {
       const okOn = on.filter(c => !bannedBy(c.sheet.name).length), okAll = S.compare.filter(c => !bannedBy(c.sheet.name).length);
       const plans = Nest.planOrder(okOn.map(optOf), need, { max: hasMax ? hiN : 0, sort: 'cost', n: 8 });   // 固定最省料（有單價就最省錢）
       h += `<h2 style="margin-top:14px">🧾 怎麼下板（可以混用不同板材，${priced ? '最省錢' : '最省料'}的排前面）</h2>`;
       if (!plans.length) h += '<div class="msg w">勾選的板材做不到：都放不下、被設定不用，或庫存不夠。</div>';
-      else h += planTable(plans, priced, hasMax, u);
+      else h += planTable(WEB ? plans.slice(0, 3) : plans, priced, hasMax, u);
       S.lastPlans = plans;
     }
   }
   if (S.result) {
     const { r, sheet } = S.result; const use = S.parts.filter(p => p.use);
-    const res = `<h2 style="margin-top:${S.compare ? 14 : 0}px">🧩 ${esc(sheet.name)}（${sheet.L}×${sheet.W}${sheet.border ? `，外圍 ${sheet.border} 不能用` : ''}）</h2>
+    const res = `<h2 style="margin-top:${S.compare ? 14 : 0}px">🧩 ${esc(sheet.name)}${WEB ? (sheet.border ? `（留邊 ${sheet.border}）` : '') : `（${sheet.L}×${sheet.W}${sheet.border ? `，外圍 ${sheet.border} 不能用` : ''}）`}</h2>
      <div class="kv"><div><small>放了</small><span class="big">${r.total}</span> 個</div>${S.cmpUnit === '套' ? `<div><small>整套</small><span class="big">${r.sets}</span> 套</div>` : ''}${r.dense ? `<div><small>塞到最滿的話</small><span class="big">${r.dense.total}</span> 個<br><span class="mut">${r.dense.total > r.total ? `少放 ${r.dense.total - r.total} 個` : '一樣多 👍'}</span></div>` : ''}<div><small>排法</small>${esc(r.strategy)}<br><span class="mut">${(r.time_ms / 1000).toFixed(1)} 秒</span></div></div>
      ${sheetsNeeded(r, sheet, use)}
-     <div class="row" style="margin-top:10px;gap:6px"><button class="sm" id="edgeTry" title="外圍不能用的寬度改小一點試算看看（客戶同意才用）">📏 調整外圍試試</button><span id="edgeBox"></span></div>
+     <div class="row webhide" style="margin-top:10px;gap:6px"><button class="sm" id="edgeTry" title="外圍不能用的寬度改小一點試算看看（客戶同意才用）">📏 調整外圍試試</button><span id="edgeBox"></span></div>
      <div id="edgeRes"></div>
      <div id="prev" style="margin-top:6px">${svgLayout(r, sheet, use)}</div>`;
     h = h.includes('<!--RES-->') ? h.replace('<!--RES-->', res) : res + h;
-    h += WEB ? `<div class="exBig"><div class="row" style="justify-content:center;gap:10px"><button class="acc" id="dlPdf">⬇ 下載 PDF</button><button class="acc" id="dlDxf">⬇ 下載 DXF</button></div><div class="mut" style="font-size:12.5px">PDF：排版圖（可以列印、傳給廠商）　DXF：給 CAM 用</div></div>`
+    h += WEB ? `<div class="exBig"><div class="row" style="justify-content:center;gap:10px"><button class="acc" id="dlPdf">⬇ 下載 PDF</button><button class="acc" id="dlDxf">⬇ 下載 DXF</button></div><div class="mut" style="font-size:12px">PDF 給廠商看・DXF 給 CAM</div></div>`
       : `<div class="exBig"><button class="acc" id="exOne">📤 轉出</button><div class="mut" style="font-size:12.5px">確認板材 → 估時間、估價 → 存進「訂單」（DXF、PDF 在那邊下載）</div><div id="exDone"></div></div>`;
   }
   o.innerHTML = h;
@@ -386,7 +394,7 @@ function planTable(plans, priced, hasMax, u) {
   return `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
    ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
     <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td>${priced ? `<td class="n">${p.cost.toLocaleString()}</td>` : ''}${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
-   <p class="mut" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
+   <p class="mut webhide" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
 }
 /** 右鍵／長按板材那一列：設定某個零件不用這種板材（或恢復） */
 function banMenu(x, y, sheetName) {
@@ -475,7 +483,7 @@ const fname = () => `PlateNest_${(S.result.sheet.name || 'sheet').replace(/[^\w�
 function dl(text, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
 
 /* 讓 EXE 知道視窗還開著（關掉視窗 → 程式自己結束） */
-if (location.protocol.startsWith('http')) setInterval(() => fetch('/ping').catch(() => { }), 4000);
+if (!WEB && location.protocol.startsWith('http')) setInterval(() => fetch('/ping').catch(() => { }), 4000);
 
 /* ------------------------------------------------------------ 📐 調整角度（放大的零件＋半透明量角器＋細調） */
 function angleDlg(p) {
@@ -760,6 +768,22 @@ async function drawHistory() {
   spinify($('#histBody'));
 }
 storeGet('history', []).then(h => { HIST = h || [] });
-if (WEB) { const t = $('#tabs'); if (t) t.style.display = 'none'; try { sessionStorage.removeItem('pn_page') } catch (e) { } }
+if (WEB) {
+  const t = $('#tabs'); if (t) t.style.display = 'none'; try { sessionStorage.removeItem('pn_page') } catch (e) { }
+  document.body.classList.add('web');
+  { const d = $('#drop'); [...d.childNodes].forEach(n => { if (n.nodeType === 3 || n.tagName === 'BR') n.remove() }); d.querySelector('b').textContent = '📥 選 STEP／DXF 檔' }
+  $('#sheetsBox').style.height = '';
+  // 手機（窄螢幕）：零件／板材／結果 三塊，中間兩條看不到的分界可以拖
+  const A = $('#wrap > .col'), B = $('#wrap > .col:last-child > .card'), gBC = document.createElement('div'); gBC.id = 'gBC'; B.after(gBC);
+  const H = { a: 0, b: 0 }, fit = () => { const tot = $('#wrap').clientHeight; if (!H.a) { H.a = Math.round(tot * .3); H.b = Math.round(tot * .3) } A.style.flexBasis = H.a + 'px'; B.style.flexBasis = H.b + 'px' };
+  const nar = matchMedia('(max-width:860px)'), mode = () => { document.body.classList.toggle('web3', nar.matches); if (nar.matches) fit(); else { A.style.flexBasis = B.style.flexBasis = '' } };
+  nar.addEventListener ? nar.addEventListener('change', mode) : nar.addListener(mode); mode();
+  let a0 = 0, b0 = 0;
+  const lim = v => Math.max(60, Math.min($('#wrap').clientHeight - 140, v));
+  const sp = $('#split'), lr = sp.onpointerdown;      // 寬螢幕：原本的左右拖；窄螢幕：上下拖
+  dragBar(sp, () => { a0 = H.a }, (dx, dy) => { H.a = lim(a0 + dy); fit() }, () => { });
+  const ud = sp.onpointerdown; sp.onpointerdown = e => (nar.matches ? ud : lr)(e);
+  dragBar(gBC, () => { b0 = H.b }, (dx, dy) => { H.b = lim(b0 + dy); fit() }, () => { });
+}
 fixCur(); drawSheets();
 try { const pg = sessionStorage.getItem('pn_page'); if (pg && $('#' + pg)) showPage(pg) } catch (e) { }

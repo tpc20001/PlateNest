@@ -203,6 +203,12 @@
 - app.js `WEB`：隱藏分頁、storeGet/storeSet 不打 /api、最下面 ⬇ 下載 PDF／DXF（layoutPdf／layoutDxf）取代轉出。log.js 網頁版不送 /api/log。設定存各自瀏覽器 localStorage。
 - 手機（<860px）本來就是一欄：零件 → 板材 → 結果。
 
+## 3b-21. V0.0.24：網頁版精簡（使用者用手機開、傳給朋友）
+- LS：網頁版（window.PN_WEB，在 log.js 之前設）只讀寫 `sheets`，其他一律不存 → 重新整理就是全新的。預設板材 500×400／400×300／300×200 留邊 5。
+- 板材表 WEB：用／長／寬／留邊，`webName()` 名稱＝長×寬（重複加 -2）。比較表拿掉外圍也能用、庫存；說明加 `.webhide`；plans 只列 3 個；不打 /ping、/api。
+- 窄螢幕 `body.web3`：#wrap 改 flex column，左欄＝上塊，右欄 display:contents → 板材卡＝中塊、#out＝下塊，各自 overflow:auto；`#split`（窄＝上下拖 A 高度，寬＝原本左右拖）＋`#gBC`（拖 B 高度），看不到線。尺寸只在記憶體。
+- **Pages 還要使用者到 Settings → Pages → Source 選 GitHub Actions 開一次**（API 被擋、GITHUB_TOKEN 不能建 Pages）。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

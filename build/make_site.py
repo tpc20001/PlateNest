@@ -11,7 +11,7 @@ for f in (root / 'core').glob('*.js'): shutil.copy2(f, out / 'core' / f.name)
 for f in ('update.json',):
     if (out / f).exists(): (out / f).unlink()
 h = (out / 'index.html').read_text(encoding='utf-8')
-h = h.replace('<script src="sync.js"></script>', '<script>window.PN_WEB = 1</script>').replace('<script src="remote.js"></script>', '')
+h = h.replace('<script src="sync.js"></script>', '').replace('<script src="log.js"></script>', '<script>window.PN_WEB = 1</script><script src="log.js"></script>').replace('<script src="remote.js"></script>', '')
 assert 'PN_WEB' in h and 'remote.js' not in h
 (out / 'index.html').write_text(h, encoding='utf-8')
 (out / '.nojekyll').write_text('')
