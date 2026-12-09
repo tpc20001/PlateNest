@@ -259,11 +259,16 @@
         if (usePairs && opt.neat && (opt.neatLevel || 1) >= 3) continue;      // 最整齊：只用單一零件
         if (usePairs && units.every(u => !u.pair)) { log('    沒有比較省的互扣，跳過'); continue }
         const sh = tr ? { L: sheet.W, W: sheet.L } : sheet; t1 = Date.now();
-        const r = (opt.neat ? runNeat : runOnce)(P2, units, sh, res, edgeCells, opt);
-        log(`    放了 ${r.total} 個${opt.mode === 'ratio' ? '（' + r.sets + ' 套）' : ''}（${Date.now() - t1} ms）`);
-        if (tr) r.placements = r.placements.map(pl => ({ id: pl.id, x: pl.y, y: pl.x, rot: (360 - pl.rot) % 360, angle: (parts.find(q => q.id === pl.id).angle) || 0 }));
-        r.strategy = name;
-        if (!best || score(r, opt) > score(best, opt)) best = r;
+        const tries = [[name, () => (opt.neat ? runNeat : runOnce)(P2, units, sh, res, edgeCells, opt)]];
+        // 塞滿：多試一種「整齊的格子＋剩下的空位補滿」，常常比一個一個塞更多（同一種零件時）
+        if (!opt.neat && !usePairs && P2.length === 1 && opt.mode !== 'qty') tries.push([name + '・格子補空', () => runNeat(P2, buildUnits(P2, R, res, 0, usePairs, true), sh, res, edgeCells, Object.assign({}, opt, { neat: true, neatLevel: 1 }))]);
+        for (const [nm, fn] of tries) {
+          t1 = Date.now(); const r = fn();
+          log(`    ${nm}：放了 ${r.total} 個${opt.mode === 'ratio' ? '（' + r.sets + ' 套）' : ''}（${Date.now() - t1} ms）`);
+          if (tr) r.placements = r.placements.map(pl => ({ id: pl.id, x: pl.y, y: pl.x, rot: (360 - pl.rot) % 360, angle: (parts.find(q => q.id === pl.id).angle) || 0 }));
+          r.strategy = nm;
+          if (!best || score(r, opt) > score(best, opt)) best = r;
+        }
       }
     }
     const A = parts.reduce((a, p) => a + Math.abs(area2(p.outer)) * (best.counts[p.id] || 0), 0);
@@ -374,6 +379,30 @@
       sets = lo; needs = ratio.map(x => x * lo);
     }
     const { got, pls } = lay(needs, true);
+    // 補空：格子排完，剩下的空位（例如右邊一條）用其他允許的方向（90°／270°…）一排一排補滿；最整齊不補（只要一種方向）
+    if (lvl < 3 && (mode === 'fill' || (parts.length === 1 && mode !== 'qty' && mode !== 'min'))) {
+      parts.forEach((p, i) => { if (isFinite(needs[i])) return; got[i] += gapFill(i, p, pls) });
+    }
+    function gapFill(i, p, pls) {
+      const masks = units[i].single.filter(m => m.w <= Wc && m.h <= Hc); let added = 0;
+      const pass = (m, place) => {      // 一排一排：排跟排照這個方向的排距，排裡面靠左塞
+        const L = lattice(m); let n = 0;
+        for (let y = e; y + m.h <= e + Hc; y += L.dy0) {
+          let x = e;
+          while (x + m.w <= e + Wc) { const need = S.test(m, x, y); if (need >= 0) { x = Math.max(x + 1, need); continue }
+            S.put(m, x, y); n++; if (place) for (const q of m.members) pls.push({ id: p.id, x: x * res + q.offx, y: y * res + q.offy, rot: q.rot, angle: p.angle || 0 });
+            x += L.px }
+        }
+        return n;
+      };
+      for (let round = 0; round < 4; round++) {
+        let best = null; const snap = S.occ.slice();
+        for (const m of masks) { const n = pass(m, false); S.occ.set(snap); for (let j = 0; j < S.h; j++) S.dirty.add(j); S.refresh(); if (n && (!best || n > best.n)) best = { m, n } }
+        if (!best) break;
+        added += pass(best.m, true) * best.m.members.length;
+      }
+      return added;
+    }
     const counts = {}, unplaced = {};
     parts.forEach((p, i) => { counts[p.id] = got[i]; unplaced[p.id] = isFinite(needs[i]) ? Math.max(0, needs[i] - got[i]) : 0 });
     if (mode === 'ratio' && !sets) { const s2 = Math.min(...parts.map((p, i) => ratio[i] ? Math.floor(got[i] / ratio[i]) : Infinity)); sets = isFinite(s2) ? s2 : 0 }

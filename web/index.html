@@ -66,12 +66,13 @@ body.web .webhide,body.web #spHint,body.web #neatHelp,body.web #sbGrip{display:n
  body.web3 #split.on::after,body.web3 #gBC.on::after{border-color:var(--acc)}
  body.web3.hasParts .drop{display:none}body.web3.hasParts #addMore{display:inline-flex}body.web3.hasParts .pgap{height:0}
  body.web3 .pbtnIn{display:inline-flex;gap:4px;margin-left:4px}body.web3 .pbtnRow{display:none}
- body.web3 .pcard .pname{display:block;max-width:calc(100vw - 120px);overflow-x:auto;white-space:nowrap;word-break:normal;scrollbar-width:none}body.web3 .pcard label:has(.pname){min-width:0}
+ 
  body.web3 #sheetsBox{height:auto!important;max-height:none}body.web3 .card{margin-bottom:0}}
 body.web .sTitle{display:none!important}body.web #sheets input:not([type=checkbox]){width:58px!important}body.web .sdel{padding:2px 8px}body.web .saddRow td{text-align:center;padding:6px}
 body.web .goRow{flex-wrap:nowrap;gap:6px;align-items:flex-end}body.web .goRow #go{padding:8px 10px;flex:none}body.web .goRow .f[title]{min-width:110px!important;max-width:170px!important;flex:1 1 140px!important}body.web .goRow .neatLbl{font-size:11px}body.web .goRow label.f{flex:none;font-size:11.5px}body.web .goRow input#tool,body.web .goRow input#sp{width:46px!important;padding-left:6px;padding-right:4px}body.web #sheets th{background:var(--panel);z-index:4}
 @media (max-width:860px){body.web3 #wrap>.col:last-child>.card:first-child{padding-top:6px;display:flex;flex-direction:column;overflow:hidden}body.web3 #wrap #sheetsBox{flex:1 1 auto;min-height:0;overflow:auto;max-height:none!important}body.web3 .goRow{flex:none;margin-top:6px!important}
  body.web3 #split,body.web3 #gBC{flex:0 0 8px;pointer-events:none;cursor:default}body.web3 #split::after,body.web3 #gBC::after{display:none!important}}
+body.web .pcard .pname{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;word-break:normal}body.web .pcard label:has(.pname){min-width:0;flex:1}
 .exBig{margin-top:18px;padding-top:12px;border-top:1px dashed var(--bd);text-align:center}.exBig #exOne{font-size:20px;padding:12px 48px;border-radius:12px;margin-bottom:6px}
 .sopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:6px}.sopt{border:1px solid var(--bd);border-radius:8px;padding:6px 8px;background:var(--panel);font-size:13.5px}.sopt .stt{font-weight:700;margin-bottom:3px}.sics{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0}.sic{display:inline-flex;align-items:center;gap:4px}.sic svg{color:var(--sub);flex:none}
 details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}

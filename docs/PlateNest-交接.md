@@ -223,6 +223,14 @@
 ## 3b-25. V0.0.28
 - 網頁版 #go 完成後 `scrollToEnd()`：rAF 1.6 秒 ease-out 捲到底（手機捲 #out，寬螢幕捲右欄），touch／wheel 中斷。
 
+## 3b-26. V0.0.30（0.0.29 沒發，併進來）
+- runNeat `gapFill`：lvl<3、一種零件（或 fill 模式）時，格子排完用 units.single 的每個方向一排一排補空（排距 dy0、排內靠左、px 間隔），最多 4 輪挑補最多的方向。最整齊不補。測：100×30 在 400×300：整齊 24→28、T 形 20→21；最整齊不變。
+- nest()：塞滿＋一種零件＋不互扣時多試「格子補空」（runNeat lvl1），取多的。
+- 網頁版 LS 白名單 sheets／tool／sp；.pname 單行省略號（title 看全名）。
+
+- 網頁版下載：`webLays()` 照 S.lastPlans[0]（有填數量才有）每種板材排一次 → `layoutPdfMulti(items, rec, foot)` 一種板一頁＋合計；DXF 多種用 `makeZip()`（不壓縮、UTF-8 檔名）。檔名 `layName()` 只用 ASCII（中文檔名在 blob 下載會被吃掉）。
+- 網頁版 session：`sessSave(how)` 存 parts／files／compare／result… 到 sessionStorage（太大就不存原始檔）；visibilitychange hidden＝'hide'、pagehide＝'unload'（pagehide 後不再被 hidden 蓋掉）。載入時 nav=reload 且 8 秒內 unload → 使用者自己重新整理 → 清掉；其他（被瀏覽器丟掉再載入、document.wasDiscarded）→ 接回。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

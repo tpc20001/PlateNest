@@ -1,11 +1,11 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.28';
+const VERSION = '0.0.30';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
-const LS = { get(k, d) { if (window.PN_WEB && k !== 'sheets') return d; try { const v = localStorage.getItem('pn_' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { if (window.PN_WEB && k !== 'sheets') return; try { localStorage.setItem('pn_' + k, JSON.stringify(v)) } catch (e) { } if (window.PNSync) PNSync(k, v) } };
+const LS = { get(k, d) { if (window.PN_WEB && !['sheets', 'tool', 'sp'].includes(k)) return d; try { const v = localStorage.getItem('pn_' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { if (window.PN_WEB && !['sheets', 'tool', 'sp'].includes(k)) return; try { localStorage.setItem('pn_' + k, JSON.stringify(v)) } catch (e) { } if (window.PNSync) PNSync(k, v) } };
 const L = (m, lvl) => window.LOGX && LOGX.add(m, lvl);
 const COLORS = ['#43d9ff', '#f0ad4e', '#45d483', '#ff6b9a', '#b18cff', '#ffd84d', '#4dd0c8', '#ff8a4d'];
 const S = {
@@ -104,7 +104,7 @@ function drawParts() {
   // 每個零件：上面一張跟欄位一樣寬的大預覽圖，下面是資料和設定
   $('#parts').innerHTML = S.parts.map((p, i) => { const [x0, y0, x1, y1] = p.bbox; const F = S.files[p.fid];
     return `<div class="pcard ${p.use ? '' : 'off'}">${thumb(p, true)}
-    <div class="row" style="margin-top:6px;justify-content:space-between"><label class="row" style="gap:6px"><input type="checkbox" data-k="use" data-i="${i}" ${p.use ? 'checked' : ''}><b class="pname">${esc(p.name)}</b></label><button class="sm ghost" data-a="rm" data-i="${i}" title="從清單拿掉">✕</button></div>
+    <div class="row" style="margin-top:6px;justify-content:space-between"><label class="row" style="gap:6px"><input type="checkbox" data-k="use" data-i="${i}" ${p.use ? 'checked' : ''}><b class="pname" title="${esc(p.name)}">${esc(p.name)}</b></label><button class="sm ghost" data-a="rm" data-i="${i}" title="從清單拿掉">✕</button></div>
     <small class="mut">${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} mm${p.thickness ? '，厚 ' + p.thickness : ''}，${p.loops.length - 1} 個孔／槽${p.small ? `，濾掉 ${p.small} 個小圖形` : ''}</small>
     ${(p.ask || []).map(w => `<span class="pill w">❓ ${esc(w)}</span>`).join('')}
     <div class="row" style="margin-top:6px;gap:14px">
@@ -381,11 +381,17 @@ function drawOut(keepFocus) {
   });
   const plansC = () => (S.lastPlans || []).slice(0, 5).map((p, i) => ({ label: (i ? `方案 ${i + 1}` : '⭐ 方案 1') + `（${p.sheets} 片）`, use: p.use.map(x => ({ name: x.name, k: x.k, cap: x.cap })) }));
   if ($('#dlDxf')) {
-    $('#dlDxf').onclick = () => { dl(layoutDxf(), `${fname()}.dxf`, 'application/dxf'); L('網頁版：下載 DXF') };
-    $('#dlPdf').onclick = async () => { const b = $('#dlPdf'); b.disabled = true; b.textContent = '⏳ 產生 PDF…';
-      try { const raw = atob(await layoutPdf(S.result, { name: 'PlateNest', cust: '', date: nowStr() })), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
-        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })); a.download = fname() + '.pdf'; a.click(); L('網頁版：下載 PDF') } catch (e) { alert('PDF 產生失敗：' + e.message) }
-      b.disabled = false; b.textContent = '⬇ 下載 PDF' };
+    const wrapBtn = (id, txt, fn) => { $(id).onclick = async () => { const b = $(id); b.disabled = true; b.textContent = '⏳ 產生中…'; try { await fn() } catch (e) { alert('產生失敗：' + e.message) } b.disabled = false; b.textContent = txt } };
+    wrapBtn('#dlDxf', '⬇ 下載 DXF', async () => {
+      const items = await webLays();
+      if (items.length === 1) dl(layoutDxf(items[0].lay), `${layName(items[0])}.dxf`, 'application/dxf');
+      else dlBlob(makeZip(items.map(it => ({ name: `${layName(it)}.dxf`, data: layoutDxf(it.lay) }))), `PlateNest_DXF_${items.map(layName).map(n => n.replace("PlateNest_", "")).join("+")}.zip`, 'application/zip');
+      L(`網頁版：下載 DXF（${items.length} 種板材）`) });
+    wrapBtn('#dlPdf', '⬇ 下載 PDF', async () => {
+      const items = await webLays(), plan = items.length && items[0].k ? S.lastPlans[0] : null;
+      const foot = plan ? `合計：${plan.use.map(x => `${x.name} ×${x.k} 片`).join(' ＋ ')}　→ 做得出 ${plan.cap}${S.cmpUnit || '個'}${plan.extra ? `（多 ${plan.extra}）` : ''}` : '';
+      const raw = atob(await layoutPdfMulti(items, { name: 'PlateNest', cust: '', date: nowStr() }, foot)), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+      dlBlob(u8, (items.length === 1 ? layName(items[0]) : 'PlateNest_' + items.map(layName).map(n => n.replace('PlateNest_', '')).join('+')) + '.pdf', 'application/pdf'); L(`網頁版：下載 PDF（${items.length} 頁）`) });
   }
   if ($('#exOne')) $('#exOne').onclick = () => {
     const { r, sheet } = S.result, per = S.cmpUnit === '套' ? r.sets : r.total, need = S.cmpNeed || 0;
@@ -464,30 +470,74 @@ function layoutDxf(lay = S.result) {
   for (const pl of r.placements) { const { p, loops } = placed(pl); const lay = (p.name.replace(/[^A-Za-z0-9_-]/g, '') || 'PART').slice(0, 30); loops.forEach(l => poly(l, lay)) }
   o.push('0', 'ENDSEC', '0', 'EOF'); return o.join('\r\n') + '\r\n';
 }
-/** 轉出用的 PDF：上面寫訂單／板材／數量，下面是排版圖（白底）。一頁，橫的或直的看板材。回傳 base64 */
-async function layoutPdf(lay, rec) {
-  const { r, sheet, parts } = lay, use = S.parts.filter(p => p.use), PX = 2400, head = 150;
+/** 轉出用的 PDF：上面寫訂單／板材／數量，下面是排版圖（白底）。一種板材一頁（橫的或直的看板材）。回傳 base64 */
+async function layoutPdf(lay, rec) { return layoutPdfMulti([{ lay }], rec) }
+async function pdfPage(lay, rec, k, foot) {
+  const { r, sheet } = lay, use = S.parts.filter(p => p.use), PX = 2400, head = foot ? 200 : 150;
   const svg = svgLayout(r, sheet, use, true, PX), img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
   const cv = document.createElement('canvas'); cv.width = PX; cv.height = img.height + head; const c = cv.getContext('2d');
   c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#111';
-  c.font = 'bold 44px "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif'; c.fillText(`${rec.name}${rec.cust ? '　' + rec.cust : ''}　${rec.date}`, 20, 56);
-  c.font = '34px "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif';
+  const F = '"Microsoft JhengHei", "Noto Sans CJK TC", sans-serif';
+  c.font = `bold 44px ${F}`; c.fillText(`${rec.name}${rec.cust ? '　' + rec.cust : ''}　${rec.date}${k ? `　　${sheet.name} ×${k} 片` : ''}`, 20, 56);
+  c.font = `34px ${F}`;
   c.fillText(`${sheet.name}（${sheet.L}×${sheet.W}，外圍 ${sheet.border || 0}）　一片 ${r.total} 個　${use.map(p => `${p.name} ${r.counts[p.id] || 0}`).join('、')}　刀具 Ø${S.tool}　間距 ${S.sp}`, 20, 120);
+  if (foot) { c.font = `bold 34px ${F}`; c.fillText(foot, 20, 176) }
   c.drawImage(img, 0, head);
-  const bin = atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]);
-  const land = cv.width >= cv.height, PW = land ? 842 : 595, PH = land ? 595 : 842, m = 24, sc = Math.min((PW - 2 * m) / cv.width, (PH - 2 * m) / cv.height);
-  const dw = (cv.width * sc).toFixed(2), dh = (cv.height * sc).toFixed(2), x = ((PW - dw) / 2).toFixed(2), y = (PH - m - dh).toFixed(2);
-  const cs = `q ${dw} 0 0 ${dh} ${x} ${y} cm /Im0 Do Q`;
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
-    `<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bin.length} >>\nstream\n${bin}\nendstream`,
-    `<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`];
+  return { bin: atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]), w: cv.width, h: cv.height };
+}
+/** items: [{lay, k}] → 一個 PDF、一種板材一頁 */
+async function layoutPdfMulti(items, rec, foot) {
+  const pages = []; for (const it of items) pages.push(await pdfPage(it.lay, rec, it.k, foot));
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', ''];
+  const kids = [];
+  pages.forEach((pg, n) => {
+    const land = pg.w >= pg.h, PW = land ? 842 : 595, PH = land ? 595 : 842, m = 24, sc = Math.min((PW - 2 * m) / pg.w, (PH - 2 * m) / pg.h);
+    const dw = (pg.w * sc).toFixed(2), dh = (pg.h * sc).toFixed(2), x = ((PW - dw) / 2).toFixed(2), y = (PH - m - dh).toFixed(2);
+    const cs = `q ${dw} 0 0 ${dh} ${x} ${y} cm /Im0 Do Q`, pid = objs.length + 1;
+    kids.push(`${pid} 0 R`);
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${pid + 1} 0 R >> >> /Contents ${pid + 2} 0 R >>`,
+      `<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bin.length} >>\nstream\n${pg.bin}\nendstream`,
+      `<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+  });
+  objs[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${kids.length} >>`;
   let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const off = [];
   objs.forEach((o, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n` });
   const xr = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + off.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`;
   return btoa(out);      // out 每個字都是 0～255（JPEG 是 atob 出來的位元組）
 }
+/** 簡單的 ZIP（不壓縮）：files [{name, data: 字串}] → Uint8Array */
+function makeZip(files) {
+  const enc = new TextEncoder(), T = makeZip.T || (makeZip.T = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 }));
+  const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0 };
+  const parts = [], cen = []; let off = 0;
+  const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  for (const f of files) {
+    const nm = enc.encode(f.name), d = enc.encode(f.data), c = crc(d);
+    const head = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(d.length), ...u32(d.length), ...u16(nm.length), ...u16(0)];
+    parts.push(new Uint8Array([0x50, 0x4b, 3, 4, ...head]), nm, d);
+    cen.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...head, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+    off += 30 + nm.length + d.length;
+  }
+  const cl = cen.reduce((a, b) => a + b.length, 0);
+  const end = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cl), ...u32(off), 0, 0]);
+  const all = [...parts, ...cen, end], out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; for (const b of all) { out.set(b, p); p += b.length } return out;
+}
+/** 網頁版下載：照「怎麼下板」第一名（例如 A 板 ×9 ＋ B 板 ×8），每種板材排一次 → PDF 一種板一頁、DXF 一種板一個檔（好幾個就打包成 ZIP） */
+async function webLays() {
+  const plan = S.cmpNeed && S.lastPlans && S.lastPlans[0];
+  if (!plan || !plan.use.length) return [{ lay: S.result, k: 0 }];
+  const J = jobFor(), out = [];
+  for (const x of plan.use) {
+    const sheet = S.sheets.find(s => s.name === x.name); if (!sheet) continue;
+    let lay = S.result && S.result.sheet.name === x.name ? S.result : null;
+    if (!lay) { const r = await run({ job: 'nest', parts: J.ps, sheet, opt: J.opt }); if (!r.ok) throw new Error(r.message || '排版失敗'); lay = { r: r.result, sheet, parts: J.ps } }
+    out.push({ lay, k: x.k });
+  }
+  return out;
+}
+const layName = it => `PlateNest_${it.lay.sheet.name.replace(/[^\w一-鿿-]+/g, '_')}${it.k ? '_x' + it.k : ''}`;
+function dlBlob(u8, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type })); a.download = name; a.click() }
 async function histFile(h, kind) {
   const f = await storeGet('f_' + h.id, null); if (!f) return alert('找不到這筆的檔案');
   const nm = `${h.name.replace(/[^\w一-鿿-]+/g, '_')}_${h.date.slice(0, 10)}`;
@@ -505,6 +555,28 @@ const fname = () => `PlateNest_${(S.result.sheet.name || 'sheet').replace(/[^\w�
 function dl(text, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
 
 /* 讓 EXE 知道視窗還開著（關掉視窗 → 程式自己結束） */
+/** 網頁版：手機切到別的 App 再回來，瀏覽器可能把頁面重新載入 → 先把這一筆（零件、結果）存在這個分頁裡，回來時接著用。
+ *  自己按「重新整理」還是全新的。分頁關掉就沒了，不會留在手機上。 */
+const SESS_KEYS = ['parts', 'files', 'compare', 'result', 'cmpNeed', 'cmpUnit', 'cmpRatio', 'cmpNeat', 'cur', 'neatLvl', 'lastPlans'];
+function sessSave(how) {
+  if (!WEB || !S.parts.length) { try { sessionStorage.removeItem('pn_sess') } catch (e) { } return }
+  const o = { how, t: Date.now() }; for (const k of SESS_KEYS) o[k] = S[k];
+  try { sessionStorage.setItem('pn_sess', JSON.stringify(o)) }
+  catch (e) {     // 太大（STEP 檔很大）：不存原始檔，只存零件和結果
+    try { const f = {}; for (const [k, v] of Object.entries(S.files)) f[k] = Object.assign({}, v, { text: '' }); o.files = f; sessionStorage.setItem('pn_sess', JSON.stringify(o)) } catch (e2) { } }
+}
+function sessLoad() {
+  let nav = ''; try { nav = performance.getEntriesByType('navigation')[0].type } catch (e) { }
+  let o = null; try { o = JSON.parse(sessionStorage.getItem('pn_sess') || 'null') } catch (e) { }
+  // 自己按重新整理：關掉頁面（pagehide）後幾秒內就重新載入 → 全新。切到別的 App 很久之後被瀏覽器重新載入 → 接回去
+  if (o && nav === 'reload' && !document.wasDiscarded && o.how === 'unload' && Date.now() - o.t < 8000) { try { sessionStorage.removeItem('pn_sess') } catch (e) { } return }
+  if (!o || !o.parts || !o.parts.length) return;
+  for (const k of SESS_KEYS) if (k in o) S[k] = o[k];
+  uid = Math.max(uid, ...Object.keys(S.files || {}).map(k => +k.slice(1) || 0));
+  if (S.result && S.result.sheet) { const i = S.sheets.findIndex(x => x.name === S.result.sheet.name); if (i >= 0) S.cur = i }
+  L('網頁版：接回上一筆（' + S.parts.length + ' 個零件）'); drawParts(); drawSheets(); drawNeat(); if (S.compare || S.result) drawOut();
+}
+if (WEB) { let unloading = false; addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && !unloading) sessSave('hide') }); addEventListener('pagehide', () => { unloading = true; sessSave('unload') }); addEventListener('pageshow', () => { unloading = false }); sessLoad() }
 if (!WEB && location.protocol.startsWith('http')) setInterval(() => fetch('/ping').catch(() => { }), 4000);
 
 /* ------------------------------------------------------------ 📐 調整角度（放大的零件＋半透明量角器＋細調） */
