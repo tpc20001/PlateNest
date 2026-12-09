@@ -52,6 +52,25 @@ const dx2 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1
 ok('Logo 圖層勾回來 → 多 5 個小圖形', dx2.parts[0].loops.length === 9, dx2.parts[0].loops.length);
 const dx3 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1'), 'PART-A', { layers: { LOGO: true }, minFeature: 2 });
 ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 && dx3.parts[0].small === 5, dx3.parts[0].small);
+// 從左下角開始排（兩種排法都一樣），零件只有旋轉
+{
+  const tall = { id: 't', name: 'T', outer: [[0, 0], [12, 0], [12, 70], [0, 70]], qty: 0, allowRotate: true, angle: 0 };
+  const sh = { L: 300, W: 200, border: 5 };
+  for (const tr of [false, true]) {
+    const rr = N.nest([Object.assign({}, tall)], sh, { spacing: 3, mode: 'fill', res: 0.5, pairs: false, transpose: tr ? 'only' : false });
+    const minX = Math.min(...rr.placements.map(q => q.x)), minY = Math.min(...rr.placements.map(q => q.y)), vv = N.verify([tall], rr.placements, 3);
+    ok(`${rr.strategy}：從左下角開始、不重疊`, minX < 8 && minY < 8 && vv.overlap === 0 && vv.minDist >= 3 - 1e-6, `${rr.total} 個，起點 ${minX.toFixed(1)},${minY.toFixed(1)}`);
+  }
+}
+// 整齊排列：同方向、格子、不重疊、間距夠
+{
+  const sh = { L: 300, W: 200, border: 5 };
+  const rn = N.nest([Object.assign({}, PL)], sh, { spacing: 3, mode: 'fill', res: 0.5, neat: true });
+  const vn = N.verify([PL], rn.placements, 3), rd = N.nest([Object.assign({}, PL)], sh, { spacing: 3, mode: 'fill', res: 0.5 });
+  ok('整齊排列：不重疊、間距 ≥ 3', vn.overlap === 0 && vn.minDist >= 3 - 1e-6, `${rn.total} 個（塞滿 ${rd.total}）、${rn.strategy}`);
+  const xs = new Set(rn.placements.map(q => q.x.toFixed(2))), ys = new Set(rn.placements.map(q => q.y.toFixed(2)));
+  ok('整齊排列：排成格子（x、y 只有幾種值）', xs.size * ys.size <= rn.total * 2, `${xs.size} 欄 × ${ys.size} 列`);
+}
 const plan = N.planOrder([{ name: '大', cap: 800, area: 720000 }, { name: '中', cap: 334, area: 300000 }, { name: '小', cap: 120, area: 120000 }], 1000);
 ok('訂單 1000 個：最省是 中×3（多 2 個）', plan[0].use.length === 1 && plan[0].use[0].name === '中' && plan[0].use[0].k === 3 && plan[0].extra === 2, plan[0].use.map(u => u.name + '×' + u.k).join('+'));
 ok('訂單：大×2（浪費 600）排在後面', plan.findIndex(p => p.use.length === 1 && p.use[0].name === '大') > 0);

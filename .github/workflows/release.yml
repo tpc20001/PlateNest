@@ -36,6 +36,17 @@ jobs:
         if: steps.v.outputs.skip == '0'
         shell: pwsh
         run: ./build/build.ps1 -CI -Repo "${{ github.repository }}"
+      - name: 試開 EXE（開得起來、有回應、關掉）
+        if: steps.v.outputs.skip == '0'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ./PlateNest.exe -ArgumentList '--stay' -PassThru
+          $ok = $false; $r = $null
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:8491/ping -TimeoutSec 2; if ($r.version) { $ok = $true; break } } catch {} }
+          try { Invoke-RestMethod -Method Post http://127.0.0.1:8491/api/quit -Body '{}' -ContentType 'application/json' -TimeoutSec 3 } catch {}
+          Start-Sleep 2; Get-Process PlateNest, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { Write-Error 'EXE 開不起來'; exit 1 }
+          Write-Host "EXE OK：V$($r.version)"; exit 0
       - name: 發 Release
         if: steps.v.outputs.skip == '0'
         shell: pwsh

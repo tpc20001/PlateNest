@@ -173,7 +173,8 @@
       const single = rots.map(r => { const m = unitMask([{ pts: PA, rot: 0 }], r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m });
       let pair = null;
       if (usePairs) {
-        const pr = p._pair === undefined ? (p._pair = findPair(p, R, res)) : p._pair;
+        let pc = PAIRS.get(p); if (!pc) PAIRS.set(p, pc = {});
+        const key = R + '|' + res; const pr = key in pc ? pc[key] : (pc[key] = findPair(p, R, res));
         if (pr) pair = rots.map(r => { const m = unitMask(pr.members, r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m });
       }
       return { single, pair };
@@ -199,17 +200,19 @@
     const edgeCells = Math.max(0, Math.ceil((edge - R) / res));
     let best = null;
     for (const usePairs of (opt.pairs === false ? [false] : [false, true])) {
-      for (const tr of (opt.transpose === false ? [false] : [false, true])) {
-        const name = (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : ''); let t1 = Date.now();
+      for (const tr of (opt.transpose === false ? [false] : opt.transpose === 'only' ? [true] : [false, true])) {
+        const name = (opt.neat ? '整齊・' : '') + (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : ''); let t1 = Date.now();
         log(`  試「${name}」：準備零件形狀…`);
-        const units = buildUnits(parts, R, res, tr ? 90 : 0, usePairs);
+        // 一行一行：把零件沿對角線「鏡射」後在轉過的板子上照列排，排完再鏡射回來 → 零件本身只有旋轉（沒有鏡射），而且一樣從左下角開始排
+        const P2 = tr ? parts.map(mirPart) : parts;
+        const units = buildUnits(P2, R, res, 0, usePairs);
         log(`    形狀好了（${Date.now() - t1} ms）${usePairs ? '，互扣：' + units.map(u => u.pair ? '有' : '沒有').join('、') : ''}`);
         if (usePairs && units.every(u => !u.pair)) { log('    沒有比較省的互扣，跳過'); continue }
         const sh = tr ? { L: sheet.W, W: sheet.L } : sheet; t1 = Date.now();
-        const r = runOnce(parts, units, sh, res, edgeCells, opt);
+        const r = (opt.neat ? runNeat : runOnce)(P2, units, sh, res, edgeCells, opt);
         log(`    放了 ${r.total} 個${opt.mode === 'ratio' ? '（' + r.sets + ' 套）' : ''}（${Date.now() - t1} ms）`);
-        if (tr) r.placements = r.placements.map(pl => untranspose(pl, parts, sheet));
-        r.strategy = (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : '');
+        if (tr) r.placements = r.placements.map(pl => ({ id: pl.id, x: pl.y, y: pl.x, rot: (360 - pl.rot) % 360, angle: (parts.find(q => q.id === pl.id).angle) || 0 }));
+        r.strategy = name;
         if (!best || score(r, opt) > score(best, opt)) best = r;
       }
     }
@@ -218,6 +221,13 @@
     best.time_ms = Date.now() - t0; best.res = res;
     log(`排版完成：用「${best.strategy}」放 ${best.total} 個、利用率 ${best.util}%、共 ${best.time_ms} ms`);
     return best;
+  }
+  /** 沿對角線鏡射（x↔y）：先把擺正角度轉進去；排完 (x,y)→(y,x)、轉角 r→−r 就是原本的零件（只有旋轉） */
+  const PAIRS = new WeakMap(), MIRS = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
+  function mirPart(p) {
+    let m = MIRS.get(p);
+    if (!m) MIRS.set(p, m = Object.assign({}, p, { outer: rotPts(p.outer, p.angle || 0).map(([x, y]) => [y, x]), angle: 0 }));
+    return m;
   }
   function score(r, opt) { return (opt.mode === 'ratio' ? r.sets * 1e6 : 0) + r.total * 1e3 - r.spread * 1e-3 }
 
@@ -228,6 +238,69 @@
     const back = Pt.map(([x, y]) => [x - bx0 + pl.x, y - by0 + pl.y]).map(([x, y]) => [y, sheet.W - x]);
     const [cx0, cy0] = bboxOf(back);
     return { id: pl.id, x: cx0, y: cy0, rot: pl.rot, angle: pl.angle };
+  }
+
+  /** 整齊排列：每種零件排成格子（同一個方向、行列對齊），一種零件一段，從左下角開始。
+   *  可能比塞滿少幾個，但好加工、好報價。用的是同一套點陣，所以間距一樣有保證。 */
+  function runNeat(parts, units, sheet, res, edgeCells, opt) {
+    const S = Sheet(sheet.L, sheet.W, edgeCells, res);
+    const e = Math.max(0, edgeCells), Wc = S.w - 2 * e, top = S.h - e;
+    const order = parts.map((p, i) => i).sort((a, b) => units[b].single[0].cells - units[a].single[0].cells);
+    const opts = i => [...units[i].single, ...(units[i].pair || [])].filter(m => m.w <= Wc);
+    // 模擬（或真的放）：needs[i]＝每種要幾個（Infinity＝塞滿剩下的高度）
+    function lay(needs, place) {
+      let y = e; const got = parts.map(() => 0), pls = [];
+      for (const i of order) {
+        let n = needs[i]; if (!n) continue;
+        let best = null;
+        for (const m of opts(i)) {
+          const u = m.members.length, cols = Math.floor(Wc / m.w), per = cols * u; if (!per) continue;
+          const maxRows = Math.floor((top - y) / m.h); if (maxRows <= 0) continue;
+          const rows = Math.min(maxRows, isFinite(n) ? Math.ceil(n / per) : maxRows), can = Math.min(isFinite(n) ? n : Infinity, rows * per);
+          const sc = isFinite(n) ? [-can, rows * m.h, -u] : [-can, rows * m.h, 0];
+          if (!best || sc[0] < best.sc[0] || (sc[0] === best.sc[0] && (sc[1] < best.sc[1] || (sc[1] === best.sc[1] && sc[2] < best.sc[2])))) best = { m, cols, rows, can, sc };
+        }
+        if (!best) continue;
+        const { m, cols } = best; let k = 0;
+        for (let r = 0; r < best.rows && k < best.can; r++) for (let c = 0; c < cols && k < best.can; c++) {
+          const px = e + c * m.w, py = y + r * m.h;
+          if (place) {
+            if (S.test(m, px, py) >= 0) continue;
+            S.put(m, px, py);
+            for (const q of m.members) { if (k >= best.can) break; pls.push({ id: parts[i].id, x: px * res + q.offx, y: py * res + q.offy, rot: q.rot, angle: parts[i].angle || 0 }); k++ }
+          } else k += Math.min(m.members.length, best.can - k);
+        }
+        got[i] = k; y += Math.ceil(k / (cols * m.members.length)) * m.h;
+      }
+      return { got, pls };
+    }
+    const mode = opt.mode || 'qty'; let needs, sets = 0;
+    if (mode === 'qty') needs = parts.map(p => p.qty || 0);
+    else if (mode === 'min') needs = parts.map(p => p.min || 0);
+    else {
+      const ratio = mode === 'ratio' ? parts.map(p => Math.max(0, Math.round(p.ratio == null ? 1 : p.ratio))) : parts.map(() => 1);
+      if (parts.length === 1 && mode === 'fill') needs = [Infinity];
+      else {
+        if (ratio.every(x => !x)) needs = ratio;
+        else {
+          let lo = 0, hi = 1;
+          const fits = N => { const t = lay(ratio.map(x => x * N), false); return t.got.every((g, i) => g >= ratio[i] * N) };
+          while (fits(hi) && hi < 1e6) { lo = hi; hi *= 2 }
+          while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid }
+          sets = lo; needs = ratio.map(x => x * lo);
+        }
+      }
+    }
+    let { got, pls } = lay(needs, true);
+    if (mode === 'min') {          // 「至少」放完 → 剩下的高度給第一個要繼續塞的零件
+      const fi = parts.findIndex(p => p.fill !== false);
+      if (fi >= 0) { const t = lay(parts.map((p, i) => i === fi ? Infinity : (p.min || 0)), false); if (t.got[fi] > got[fi]) { S.occ.fill(0); const S2 = lay(parts.map((p, i) => i === fi ? Infinity : (p.min || 0)), true); got = S2.got; pls = S2.pls } }
+    }
+    const counts = {}, unplaced = {};
+    parts.forEach((p, i) => { counts[p.id] = got[i]; unplaced[p.id] = isFinite(needs[i]) ? Math.max(0, needs[i] - got[i]) : 0 });
+    if (mode === 'ratio' && !sets) { const r = parts.map(p => Math.max(0, Math.round(p.ratio == null ? 1 : p.ratio))); sets = Math.min(...parts.map((p, i) => r[i] ? Math.floor(got[i] / r[i]) : Infinity)); if (!isFinite(sets)) sets = 0 }
+    let spread = 0; for (const pl of pls) spread = Math.max(spread, pl.y);
+    return { placements: pls, counts, unplaced, sets, total: pls.length, spread };
   }
 
   function runOnce(parts, units, sheet, res, edgeCells, opt) {
@@ -286,7 +359,8 @@
       log(`── 比較板材 ${i + 1}／${sheets.length}：${sh.name}`);
       const a = nest(parts, sh, opt);
       const b = sh.border ? nest(parts, Object.assign({}, sh, { border: 0 }), opt) : a;
-      return { sheet: sh, count: a.total, sets: a.sets, util: a.util, ifBorder: b.total, extra: b.total - a.total, perArea: a.total / (sh.L * sh.W) * 1e4, result: a };
+      const d = opt.neat ? nest(parts, sh, Object.assign({}, opt, { neat: false })) : null;
+      return { sheet: sh, count: a.total, sets: a.sets, util: a.util, dense: d ? { count: d.total, sets: d.sets } : null, ifBorder: b.total, extra: b.total - a.total, perArea: a.total / (sh.L * sh.W) * 1e4, result: a };
     }).sort((p, q) => q.count - p.count || q.perArea - p.perArea);
   }
 

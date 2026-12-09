@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.06.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.07.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -105,6 +105,14 @@
 - 板材：on（勾選比較）、price、stock（''＝不限）。刪除改到「⋯」選單（還有複製），要 confirm。
 - planOrder 加 price／stock／max／sort。使用者說：最划算不一定是排最多的，大板／特殊板比較貴，要能自己選。
 - 使用者 V0.0.05 填 80 個可以跑了（V0.0.02 卡 5～6 分鐘，原因不明；有 LOG 了，再卡就看 LOG）。
+
+## 3b-6. V0.0.07
+- 自動更新：bat 換成隱藏的 PowerShell（等 pid 和 ppid：單一檔案 EXE 是兩個程式），LOG 寫在 LOG\日期.log「[更新]」。使用者 V0.0.04→05 時黑框卡住，手動把 .new.exe 改名才好。
+- 一行一行：改成「沿對角線鏡射零件 → 照列排 → 鏡射回來」（`mirPart`），零件只有旋轉，從左下角開始。快取改 WeakMap（之前 Object.assign 會把 _pair 帶到複製的零件）。
+- 整齊排列 `runNeat`：每種零件一段、格子、同方向（可以用互扣的一對當格子），ratio 用二分找最多套。使用者說整齊的廠商報價比較低，寧願少幾個。
+- 板材刪除：像淘寶購物車，「✏️ 編輯」→ 勾 → 刪除／複製 → 完成。
+- Actions 多「試開 EXE」：開 --stay、ping、/api/quit。
+- 使用者問過：EXE 給別人會不會跳警告 → 防火牆只有開發版（對外開埠）；藍色 SmartScreen 要簽章或上架 Microsoft Store；他不想註冊。也提過網頁版（GitHub Pages）可以完全不跳警告，還沒決定。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

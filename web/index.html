@@ -40,7 +40,7 @@ button.ghost{background:none;border-color:transparent;color:var(--sub);padding:2
 .seg{display:inline-flex;border:1px solid var(--bd2);border-radius:9px;overflow:hidden;flex-wrap:wrap}.seg button{border:0;border-radius:0;padding:6px 10px}.seg button.on{background:var(--sel);box-shadow:inset 0 -2px 0 var(--cy);color:#fff}
 .pill{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11.5px;background:#ffffff12;color:var(--sub);margin:2px 4px 0 0}.pill.w{background:#f0ad4e22;color:var(--warn)}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}th{color:#aeb7c4;background:#191f27}
-td.n{text-align:right;font-variant-numeric:tabular-nums}tr.pick{background:#263342}tr.click{cursor:pointer}tr.click:hover{background:#1b2330}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.pick{background:#263342}tr.click{cursor:pointer}tr.click:hover{background:#1b2330}
 #prev svg{width:100%;height:auto;background:#0b0f14;border-radius:10px;display:block}
 .big{font-size:26px;font-weight:800;color:var(--tx2)}.kv{display:flex;gap:18px;flex-wrap:wrap}.kv small{display:block;color:var(--sub);font-size:12px}
 .msg{padding:7px 10px;border-radius:9px;margin:6px 0;font-size:13px}.msg.w{background:#f0ad4e18;border:1px solid #f0ad4e55}.msg.i{background:#2f9bff14;border:1px solid #2f9bff55}
@@ -64,13 +64,14 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
   </div>
  </div>
  <div class="col">
-  <div class="card"><h2>📐 板材</h2>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📐 板材</h2><div class="row" id="sheetEditBar" style="gap:6px"></div></div><div style="height:8px"></div>
    <div style="overflow-x:auto"><table id="sheets"></table></div>
    <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
     <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
     <label class="f">零件間距<input id="sp" style="width:70px"></label>
     <label class="f" title="排版時把零件畫在方格紙上算。格子越小越準（可以排得更緊），但越慢">精度（排版格子大小）<select id="res"><option value="0.5">快：格子 0.5 mm</option><option value="0.25">準：格子 0.25 mm（慢約 4 倍）</option></select></label>
-    <label class="row" style="margin-top:14px"><input type="checkbox" id="pairs">試互扣（兩個一組）</label></div>
+    <label class="row" style="margin-top:14px"><input type="checkbox" id="pairs">試互扣（兩個一組）</label>
+    <label class="row" style="margin-top:14px" title="排成整齊的格子（同方向、行列對齊），可能少放幾個，但比較好加工、報價比較低"><input type="checkbox" id="neat">整齊排列</label></div>
    <div class="mut" style="font-size:12px;margin-top:4px" id="spHint"></div>
    <div class="row" style="margin-top:10px"><button class="acc" id="go">▶ 排版</button><button id="cmp">⚖ 比較勾選的板材</button></div>
   </div>

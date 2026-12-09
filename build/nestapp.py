@@ -250,23 +250,26 @@ def apply_update():
                 f.write(b); got += len(b)
                 if total: upd['pct'] = int(got * 100 / total)
         if got < 1_000_000: raise RuntimeError('下載的檔案太小，可能不完整')
-        bat = Path(tempfile.gettempdir()) / 'platenest_update.bat'
-        pid = os.getpid()
-        bat.write_text(f'''@echo off
-chcp 65001 >nul
-:wait
-timeout /t 1 /nobreak >nul
-tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && goto wait
-set n=0
-:mv
-move /y "{new}" "{EXE}" >nul && goto ok
-set /a n+=1
-if %n% lss 15 (timeout /t 1 /nobreak >nul & goto mv)
-:ok
-start "" "{EXE}" --reuse
-del "%~f0"
-''', encoding='utf-8')
-        subprocess.Popen(['cmd', '/c', str(bat)], creationflags=NO_WINDOW | 0x00000008, close_fds=True)   # DETACHED
+        pid, ppid = os.getpid(), os.getppid()        # 單一檔案 EXE 其實是兩個程式（外層解壓的＋裡面的 Python），兩個都要等
+        q = lambda x: str(x).replace("'", "''")
+        ps1 = Path(tempfile.gettempdir()) / f'{EXE.stem}_update.ps1'
+        logf = LOGDIR / time.strftime('%Y-%m-%d.log')
+        ps1.write_text(f"""$ErrorActionPreference = 'Continue'
+function W($m) {{ try {{ Add-Content -LiteralPath '{q(logf)}' -Value ((Get-Date -Format 'HH:mm:ss') + ' [更新] ' + $m) -Encoding UTF8 }} catch {{}} }}
+W '開始：等舊版關掉'
+$exe = '{q(EXE)}'
+foreach ($id in @({pid}, {ppid})) {{
+  $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if ($p -and ($id -eq {pid} -or $p.Path -eq $exe)) {{ try {{ Wait-Process -Id $id -Timeout 20 -ErrorAction Stop }} catch {{ W "舊版 $id 20 秒還沒關 → 強制關掉"; Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }} }}
+}}
+$ok = $false
+for ($i = 0; $i -lt 40; $i++) {{ try {{ Move-Item -LiteralPath '{q(new)}' -Destination $exe -Force -ErrorAction Stop; $ok = $true; break }} catch {{ Start-Sleep -Milliseconds 500 }} }}
+if ($ok) {{ W '換好了，重新打開' }} else {{ W ('換不了（檔案被鎖住？）：' + $Error[0]) }}
+Start-Process -FilePath $exe -ArgumentList '--reuse'
+Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+""", encoding='utf-8-sig')
+        subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', str(ps1)],
+                         creationflags=NO_WINDOW | 0x00000200, close_fds=True)     # 沒有黑框；CREATE_NEW_PROCESS_GROUP
         upd['state'] = 'restarting'; log('update → restart', upd['latest'])
         threading.Timer(1.0, lambda: os._exit(0)).start()
     except Exception as e:
