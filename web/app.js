@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.25';
+const VERSION = '0.0.26';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,17 +99,18 @@ function thumb(p, big) {
   return `<svg viewBox="0 0 ${w} ${h}" ${big ? 'class="pv"' : ''}>${R.map((l, i) => `<polygon points="${l.map(([x, y]) => `${((x - x0) * k + ox).toFixed(1)},${(h - oy - (y - y0) * k).toFixed(1)}`).join(' ')}" fill="${i === p.outer ? '#c4cdd822' : 'none'}" stroke="#c4cdd8" stroke-width="${big ? 1.3 : .8}"/>`).join('')}</svg>`;
 }
 function drawParts() {
+  document.body.classList.toggle('hasParts', S.parts.length > 0);
 
   // 每個零件：上面一張跟欄位一樣寬的大預覽圖，下面是資料和設定
   $('#parts').innerHTML = S.parts.map((p, i) => { const [x0, y0, x1, y1] = p.bbox; const F = S.files[p.fid];
     return `<div class="pcard ${p.use ? '' : 'off'}">${thumb(p, true)}
-    <div class="row" style="margin-top:6px;justify-content:space-between"><label class="row" style="gap:6px"><input type="checkbox" data-k="use" data-i="${i}" ${p.use ? 'checked' : ''}><b>${esc(p.name)}</b></label><button class="sm ghost" data-a="rm" data-i="${i}" title="從清單拿掉">✕</button></div>
+    <div class="row" style="margin-top:6px;justify-content:space-between"><label class="row" style="gap:6px"><input type="checkbox" data-k="use" data-i="${i}" ${p.use ? 'checked' : ''}><b class="pname">${esc(p.name)}</b></label><button class="sm ghost" data-a="rm" data-i="${i}" title="從清單拿掉">✕</button></div>
     <small class="mut">${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} mm${p.thickness ? '，厚 ' + p.thickness : ''}，${p.loops.length - 1} 個孔／槽${p.small ? `，濾掉 ${p.small} 個小圖形` : ''}</small>
     ${(p.ask || []).map(w => `<span class="pill w">❓ ${esc(w)}</span>`).join('')}
     <div class="row" style="margin-top:6px;gap:14px">
       <label class="f">數量<input class="n" data-spin="1" data-min="0" data-k="qty" data-i="${i}" value="${p.qty}" style="width:90px" ${!p.use ? 'disabled' : ''}></label>
-      <div class="f" title="可以用哪些角度（預設只有 0°；板材有直紋、斜紋時不要勾 90°／270°）"><span>可以轉${p.rots.length ? '' : ' <b style="color:var(--warn)">（都沒勾＝0°）</b>'}</span><span class="row" style="gap:6px;margin-top:4px">${[0, 90, 180, 270].map(r => `<label class="row" style="gap:2px"><input type="checkbox" data-rot="${r}" data-i="${i}" ${p.rots.includes(r) ? 'checked' : ''}>${r}°</label>`).join('')}</span></div></div>
-    <div class="row" style="margin-top:6px"><button class="sm" data-a="ang" data-i="${i}" title="把歪的零件轉正">📐 調整角度${p.angle ? `（${+(+p.angle).toFixed(2)}°）` : ''}</button>${F.kind === 'step' ? `<button class="sm" data-a="flip" data-i="${i}" title="換另一面朝下（形狀會左右相反，只有程式判斷錯底面時才要按）">🔄 翻面</button>${p.axes > 1 ? `<button class="sm" data-a="axis" data-i="${i}">↪ 換方向</button>` : ''}` : ''}</div>
+      <div class="f" title="可以用哪些角度（預設只有 0°；板材有直紋、斜紋時不要勾 90°／270°）"><span>可以轉${p.rots.length ? '' : ' <b style="color:var(--warn)">（都沒勾＝0°）</b>'}</span><span class="row" style="gap:6px;margin-top:4px">${[0, 90, 180, 270].map(r => `<label class="row" style="gap:2px"><input type="checkbox" data-rot="${r}" data-i="${i}" ${p.rots.includes(r) ? 'checked' : ''}>${r}°</label>`).join('')}<span class="pbtnIn"><button class="sm" data-a="ang" data-i="${i}" title="調整角度">📐${p.angle ? +(+p.angle).toFixed(1) + '°' : ''}</button>${F.kind === 'step' ? `<button class="sm" data-a="flip" data-i="${i}" title="翻面">🔄</button>` : ''}</span></span></div></div>
+    <div class="row pbtnRow" style="margin-top:6px"><button class="sm" data-a="ang" data-i="${i}" title="把歪的零件轉正">📐 調整角度${p.angle ? `（${+(+p.angle).toFixed(2)}°）` : ''}</button>${F.kind === 'step' ? `<button class="sm" data-a="flip" data-i="${i}" title="換另一面朝下（形狀會左右相反，只有程式判斷錯底面時才要按）">🔄 翻面</button>${p.axes > 1 ? `<button class="sm" data-a="axis" data-i="${i}">↪ 換方向</button>` : ''}` : ''}</div>
     ${F.kind === 'dxf' && S.parts.findIndex(q => q.fid === p.fid) === i ? dxfBox(p.fid) : ''}</div>` }).join('') || '<p class="mut" style="margin-top:10px">還沒有零件</p>';
   $$('#parts input[data-k]').forEach(e => e.onchange = e.oninput = () => { const p = S.parts[+e.dataset.i], k = e.dataset.k;
     if (e.type === 'checkbox') { p[k] = e.checked; if (k === 'use') drawParts() } else { p[k] = Math.max(0, parseInt(e.value) || 0); } });
