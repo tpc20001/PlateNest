@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.14.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.15.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -165,6 +165,14 @@
 - 左邊：每個零件一張大預覽（`thumb(p, true)`），資料在下面。
 - 整齊排列拉桿 `neatLevel` 0～3：0 塞滿、1 整齊（可以錯開、一對）、2 更整齊（不錯開）、3 最整齊（只用單一零件）。
 - 拿掉利用率。
+
+## 3b-14. V0.0.15
+- 加工估算參數固定（MACH0），設定頁只剩說明。使用者：師傅做法幾乎都一樣 → 跟程式差固定倍數，靠回填學。
+- **廠商帶料**（record.vendorMat）：priceModel(vm) 分開學；自己買料時板材費另外列。取代舊的 inclMat 設定。
+- 設定板材表：☰ 拖曳（滑鼠直接拖、手機長按 0.3 秒）、備註在名稱後、price/stock 下面有 priceDate／stockDate（手動、`fmtDate` 轉成 2026/06/01）。使用者想留以前價格的紀錄 → 日期手動。
+- 連線／更新視窗：changelog 可捲動（最新在上）；手機連線改成步驟；拿掉 repo／token 欄位（還是可以從 settings 設）。
+- 拿掉板材面積欄。
+- 使用者說更新後板材好像被刷新過（V0.0.12 沒有），他會再觀察 → 如果再發生要查 sync.js／settings.json。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

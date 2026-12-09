@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.14';
+const VERSION = '0.0.15';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -375,9 +375,9 @@ function sugBox(tips) {
 /** 這種板材被哪些（現在有用的）零件設定成「不用」 */
 function bannedBy(sheetName) { return S.parts.filter(p => p.use && (S.ban[p.name] || []).includes(sheetName)).map(p => p.name) }
 function planTable(plans, priced, hasMax, u) {
-  return `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : '<th class="n">板材面積</th>'}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
+  return `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
    ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
-    <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td><td class="n">${priced ? p.cost.toLocaleString() : (p.area / 1e6).toFixed(3) + ' m²'}</td>${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
+    <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td>${priced ? `<td class="n">${p.cost.toLocaleString()}</td>` : ''}${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
    <p class="mut" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
 }
 /** 右鍵／長按板材那一列：設定某個零件不用這種板材（或恢復） */
@@ -533,26 +533,62 @@ function showPage(pg) {
 }
 $$('#tabs button').forEach(b => b.onclick = () => showPage(b.dataset.pg));
 
-/* ⚙ 設定：完整的板材庫存表（第一頁顯示、名稱、尺寸、厚度、材質、外圍、單價、庫存、備註） */
-const SCOL = [['hide', '第一頁顯示'], ['name', '名稱', 130], ['L', '長 X', 62], ['W', '寬 Y', 62], ['t', '厚度', 50], ['mat', '材質', 80], ['border', '外圍', 46], ['price', '單價（一片）', 80], ['stock', '庫存（空白＝不限）', 70], ['note', '備註', 140]];
+/* ⚙ 設定：完整的板材庫存表。左邊 ☰ 按住拖曳排順序；單價、庫存下面各有一格「日期」（手動填，例如 2026/06/01） */
+const SCOL = [['drag', ''], ['hide', '第一頁顯示'], ['name', '名稱', 120], ['note', '備註', 110], ['L', '長 X', 58], ['W', '寬 Y', 58], ['t', '厚度', 46], ['mat', '材質', 70], ['border', '外圍', 44], ['price', '單價（一片）', 80], ['stock', '庫存（空白＝不限）', 66]];
+/** 日期：照年月日排，例如 2026/06/01（打 20260601、2026-6-1 也可以） */
+function fmtDate(v) {
+  v = String(v || '').trim(); if (!v) return '';
+  let m = v.match(/^(\d{4})\D*(\d{1,2})\D*(\d{1,2})$/) || v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  return m ? `${m[1]}/${String(m[2]).padStart(2, '0')}/${String(m[3]).padStart(2, '0')}` : v;
+}
 function drawSettings() {
-  $('#setSheets').innerHTML = `<tr>${SCOL.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr>` + S.sheets.map((s, i) => `<tr style="${s.hide ? 'opacity:.55' : ''}">${SCOL.map(([k, , w]) => k === 'hide'
-    ? `<td style="text-align:center"><input type="checkbox" data-hide="${i}" ${s.hide ? '' : 'checked'}></td>`
-    : `<td><input data-ss="${k}" data-i="${i}" value="${esc(s[k] ?? '')}" ${k === 'stock' ? 'data-spin="1" data-min="0" placeholder="不限"' : k === 'price' ? 'placeholder="—"' : ''} style="width:${w}px"></td>`).join('')}
+  const cell = (s, i, k, w) => {
+    const inp = `<input data-ss="${k}" data-i="${i}" value="${esc(s[k] ?? '')}" ${k === 'stock' ? 'data-spin="1" data-min="0" placeholder="不限"' : k === 'price' ? 'placeholder="—"' : ''} style="width:${w}px">`;
+    if (k !== 'price' && k !== 'stock') return `<td>${inp}</td>`;
+    return `<td>${inp}<input data-sd="${k}Date" data-i="${i}" value="${esc(s[k + 'Date'] || '')}" placeholder="日期" class="dt"></td>`;
+  };
+  $('#setSheets').innerHTML = `<tr>${SCOL.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr>` + S.sheets.map((s, i) => `<tr data-r="${i}" style="${s.hide ? 'opacity:.55' : ''}">${SCOL.map(([k, , w]) =>
+      k === 'drag' ? `<td class="drag" data-drag="${i}" title="按住拖曳，排順序">☰</td>`
+    : k === 'hide' ? `<td style="text-align:center"><input type="checkbox" data-hide="${i}" ${s.hide ? '' : 'checked'}></td>`
+    : cell(s, i, k, w)).join('')}
     <td><button class="sm ghost" data-sdel="${i}" title="刪除">🗑</button></td></tr>`).join('');
   $$('#setSheets input[data-hide]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.hide].hide = !e.checked; if (S.sheets.every(x => x.hide)) { S.sheets[+e.dataset.hide].hide = false; alert('至少要有一種板材顯示在第一頁') } fixCur(); save(); drawSettings() });
   $$('#setSheets input[data-ss]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.ss;
     s[k] = ['name', 'mat', 'note'].includes(k) ? e.value : k === 'stock' ? stockVal(e) : (k === 'price' || k === 't') ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; save() });
+  $$('#setSheets input[data-sd]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i]; e.value = s[e.dataset.sd] = fmtDate(e.value); save() });
   $$('#setSheets [data-sdel]').forEach(b => b.onclick = () => { const i = +b.dataset.sdel; if (S.sheets.length < 2) return alert('至少要留一種板材');
     if (!confirm(`刪除板材「${S.sheets[i].name}」？（只是用不到的話，可以把「第一頁顯示」取消就好）`)) return; L(`設定：刪除板材 ${S.sheets[i].name}`); S.sheets.splice(i, 1); fixCur(); save(); drawSettings() });
+  // ☰ 拖曳排順序（滑鼠按住拖；手機長按 0.3 秒再拖）
+  $$('#setSheets [data-drag]').forEach(h => h.onpointerdown = e => {
+    e.preventDefault(); const from = +h.dataset.drag, tbl = $('#setSheets'), rows = () => $$('#setSheets tr[data-r]');
+    let started = e.pointerType === 'mouse', to = from, timer = 0;
+    const row = rows()[from];
+    const start = () => { started = true; row.classList.add('dragging') };
+    if (!started) timer = setTimeout(start, 300); else start();
+    const move = ev => {
+      if (!started) return; ev.preventDefault();
+      const rs = rows(); to = rs.length - 1;
+      for (let j = 0; j < rs.length; j++) { const b = rs[j].getBoundingClientRect(); if (ev.clientY < b.top + b.height / 2) { to = j; break } }
+      rs.forEach((r, j) => r.classList.toggle('dropAbove', j === to && to !== from && to !== from + 1));
+      if (to === rs.length - 1 && ev.clientY > rs[to].getBoundingClientRect().bottom - 4) { rs.forEach(r => r.classList.remove('dropAbove')); rs[to].classList.add('dropBelow'); to = rs.length } else rs.forEach(r => r.classList.remove('dropBelow'));
+    };
+    const up = () => {
+      clearTimeout(timer); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+      if (!started) return;
+      const curName = S.sheets[S.cur] && S.sheets[S.cur].name;
+      if (to !== from && to !== from + 1) { const [m] = S.sheets.splice(from, 1); S.sheets.splice(to > from ? to - 1 : to, 0, m); L(`設定：板材「${m.name}」移到第 ${(to > from ? to - 1 : to) + 1} 個`) }
+      S.cur = Math.max(0, S.sheets.findIndex(x => x.name === curName)); save(); drawSettings();
+    };
+    document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up);
+  });
   spinify($('#setSheets'));
   drawSetMore();
 }
 function fixCur() { if (!S.sheets[S.cur] || S.sheets[S.cur].hide) S.cur = Math.max(0, S.sheets.findIndex(x => !x.hide)) }
 $('#setAdd').onclick = () => { S.sheets.push({ name: '新板材', L: 300, W: 200, border: 0, on: true, price: '', stock: '', t: '', mat: '', note: '' }); save(); drawSettings() };
 /* ------------------------------------------------------------ 🛠 加工估算（Contour：同一把刀沿外框和孔切） */
-const MACH0 = { feed: 1200, step: 1, plunge: 3, setup: 5, thick: 2, inclMat: false };
-S.mach = Object.assign({}, MACH0, LS.get('mach', {}));
+const MACH0 = { feed: 1200, step: 1, plunge: 3, setup: 5, thick: 2 };      // 固定的估算標準（使用者：不用給人調，跟師傅差一個固定倍數，靠回填報價學）
+S.mach = Object.assign({}, MACH0);
 const perim = l => { let s = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; s += Math.hypot(b[0] - a[0], b[1] - a[1]) } return s };
 /** 一個零件切一次要幾分鐘：所有圖形（外框＋孔、槽）周長 × 刀數 ÷ 進給 ＋ 每個圖形每刀的下刀時間 */
 function partMin(p, sheet) {
@@ -568,15 +604,10 @@ function unitMin(sheet) {
 }
 const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)} 小時 ${Math.round(m % 60)} 分` : `${m.toFixed(m < 10 ? 1 : 0)} 分`;
 function drawSetMore() {
-  const f = [['feed', '進給速度（mm/分）', 1200], ['step', '每一刀切多深（mm）', 1], ['plunge', '每個圖形每一刀的下刀時間（秒）', 3], ['setup', '每片板材上下料、對刀（分）', 5], ['thick', '板厚（零件、板材都沒寫時用，mm）', 2]];
-  $('#setMore').innerHTML = `<h2>🛠 加工估算（Contour：同一把刀沿外框和孔切）</h2><div class="row">${f.map(([k, t]) => `<label class="f">${t}<input data-m="${k}" data-spin="${k === 'feed' ? 50 : k === 'plunge' || k === 'setup' ? 1 : 0.1}" data-min="0" value="${S.mach[k]}" style="width:100px"></label>`).join('')}</div>
-   <label class="row" style="margin-top:8px"><input type="checkbox" id="inclMat" ${S.mach.inclMat ? 'checked' : ''}>廠商報價包含板材費（不勾＝廠商只報加工費，板材費另外算）</label>
-   <div class="mut" style="font-size:12.5px;margin-top:6px">刀具直徑在第一頁（${S.tool} mm）。估出來的時間只是「比較用的基準」，真正的價錢靠「歷史訂單」裡回填的廠商報價慢慢學。</div>`;
-  $('#inclMat').onchange = e => { S.mach.inclMat = e.target.checked; LS.set('mach', S.mach); L(`設定：廠商報價${S.mach.inclMat ? '包含' : '不含'}板材費`) };
-  $$('#setMore input[data-m]').forEach(e => e.onchange = () => { S.mach[e.dataset.m] = Math.max(0, num(e.value) || 0); LS.set('mach', S.mach); L(`設定：加工 ${e.dataset.m} = ${S.mach[e.dataset.m]}`) });
-  spinify($('#setMore'));
+  $('#setMore').innerHTML = `<h2>🛠 加工時間怎麼估</h2><div class="mut" style="font-size:13px;line-height:1.7">程式用同一套固定的標準估「機台跑多久」（沿外框和孔切）。這個時間跟師傅實際的時間會差一個固定的倍數，
+   所以只要在「📜 歷史訂單」回填廠商的報價，程式就會學出「估的時間 → 實際價錢」的換算，越填越準。<br>
+   轉出時可以勾「此件為廠商帶料」：廠商帶料和自己買料的報價分開學、分開估。</div>`;
 }
-
 /* ------------------------------------------------------------ 存檔（電腦上的 store；沒有電腦時存在這個瀏覽器） */
 async function storeGet(name, def) {
   if (location.protocol.startsWith('http')) { try { const r = await fetch('/api/store/' + name, { cache: 'no-store' }); if (r.ok) { const j = await r.json(); return j == null ? def : j } } catch (e) { } }
@@ -589,24 +620,20 @@ async function storeSet(name, v) {
 
 /* ------------------------------------------------------------ 估價：材料費＋估的分鐘 ×「每分鐘多少錢」（從回填的廠商報價學） */
 let HIST = [];
-function priceModel() {
-  const filled = HIST.filter(h => h.actual && +h.actual.price > 0 && h.estMin > 0);
-  const rows = filled.map(h => {
-    const mat = !S.mach.inclMat ? 0 : h.actual.sheets && h.matPer ? h.matPer * h.actual.sheets : (h.estMat || 0);
-    return (h.actual.price - mat) / h.estMin;
-  }).filter(r => isFinite(r) && r > 0).sort((a, b) => a - b);
-  const bad = filled.length - rows.length;
-  if (rows.length < 3) return { n: rows.length, bad };
+/** 每分鐘多少錢：只用同一種（廠商帶料／自己買料）的回填報價學 */
+function priceModel(vm) {
+  const rows = HIST.filter(h => !!h.vendorMat === !!vm && h.actual && +h.actual.price > 0 && h.estMin > 0).map(h => h.actual.price / h.estMin).filter(r => isFinite(r) && r > 0).sort((a, b) => a - b);
+  if (rows.length < 3) return { n: rows.length };
   const q = f => rows[Math.min(rows.length - 1, Math.max(0, Math.round(f * (rows.length - 1))))];
-  return { n: rows.length, bad, lo: q(0.2), mid: q(0.5), hi: q(0.8) };
+  return { n: rows.length, lo: q(0.2), mid: q(0.5), hi: q(0.8) };
 }
-/** 估價：加工費（分鐘 × 學到的每分鐘價錢）＋（廠商報價含板材的話）板材費 */
-function estPrice(min, mat) {
-  const m = priceModel(), addMat = S.mach.inclMat ? mat : 0;
-  const matTxt = mat ? `（板材費 ${Math.round(mat).toLocaleString()} 元${S.mach.inclMat ? '已含在內' : '另外算'}）` : '';
-  if (!m.mid) return { txt: '—', note: `還不夠資料：有 ${m.n} 筆可用的回填報價，要 3 筆以上才估得出來${m.bad ? `（另有 ${m.bad} 筆報價比板材費還低，沒採用）` : ''}${matTxt}` };
-  const lo = Math.round(addMat + min * m.lo), hi = Math.round(addMat + min * m.hi);
-  return { lo, hi, txt: lo === hi ? `${lo.toLocaleString()} 元` : `${lo.toLocaleString()} ～ ${hi.toLocaleString()} 元`, note: `根據 ${m.n} 筆回填（加工每分鐘 ${m.lo.toFixed(1)}～${m.hi.toFixed(1)} 元）${matTxt}` };
+/** 估價：廠商帶料＝報價已經含板材；自己買料＝報價只有加工，板材費另外列 */
+function estPrice(min, mat, vm) {
+  const m = priceModel(vm), kind = vm ? '廠商帶料' : '自己買料';
+  const matTxt = !vm && mat ? `（板材費 ${Math.round(mat).toLocaleString()} 元另外算）` : '';
+  if (!m.mid) return { txt: '—', note: `還不夠資料：「${kind}」的回填報價有 ${m.n} 筆，要 3 筆以上才估得出來${matTxt}` };
+  const lo = Math.round(min * m.lo), hi = Math.round(min * m.hi);
+  return { lo, hi, txt: lo === hi ? `${lo.toLocaleString()} 元` : `${lo.toLocaleString()} ～ ${hi.toLocaleString()} 元`, note: `根據 ${m.n} 筆「${kind}」回填${matTxt}` };
 }
 const nowStr = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` };
 
@@ -622,7 +649,8 @@ function exportDlg(cands) {
     <div class="mut" style="margin-top:8px">要做：${need ? `<b>${need}</b> ${u}` : '（沒填數量）'}　零件：${S.parts.filter(p => p.use).map(p => esc(p.name) + (S.mode === 'set' ? ' ×' + p.ratio : '')).join('、')}</div>
     <h2 style="margin-top:10px">用哪些板材（可以再調）</h2><div class="seg" id="exC">${cands.map((c, i) => `<button data-c="${i}">${esc(c.label)}</button>`).join('')}</div>
     <div id="exT" style="margin-top:8px"></div><div id="exE"></div>
-    <label class="row" style="margin-top:8px"><input type="checkbox" id="exDl" checked>同時下載報告（.txt）</label>
+    <label class="row" style="margin-top:8px"><input type="checkbox" id="exVm">此件為<b>廠商帶料</b>（不勾＝我們自己買料）</label>
+    <label class="row" style="margin-top:4px"><input type="checkbox" id="exDl" checked>同時下載報告（.txt）</label>
     <label class="f" style="margin-top:6px">備註<input id="exNote" style="width:100%"></label>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button id="exCancel">取消</button><button class="acc" id="exOk">✅ 確認轉出</button></div></div>`;
   document.body.appendChild(md);
@@ -644,21 +672,22 @@ function exportDlg(cands) {
     drawE();
   }
   function drawE() {
-    const c = calc(), ep = estPrice(c.min, c.mat);
+    const c = calc(), ep = estPrice(c.min, c.mat, $('#exVm', md).checked);
     $$('#exT tr', md).forEach((tr, i) => { if (i && R[i - 1]) tr.lastElementChild.textContent = R[i - 1].k * R[i - 1].cap; tr.style.opacity = i && !R[i - 1].k ? .5 : 1 });
     $('#exE', md).innerHTML = `<div class="kv" style="margin-top:8px"><div><small>共</small><span class="big">${c.sheets}</span> 片</div><div><small>做得出</small><span class="big">${c.made}</span> ${u}${need ? `<br><span class="mut">${c.made >= need ? (c.made - need ? '多出 ' + (c.made - need) : '剛好') : `<b style="color:var(--bad)">還差 ${need - c.made}</b>`}</span>` : ''}</div>
       <div><small>估加工時間</small><span class="big" style="font-size:20px">${fmtMin(c.min)}</span></div><div><small>估價</small><span class="big" style="font-size:20px">${ep.txt}</span><br><span class="mut" style="font-size:12px">${ep.note}</span></div></div>`;
   }
   $$('#exC button', md).forEach(b => b.onclick = () => { ci = +b.dataset.c; R = rows(); draw() });
+  $('#exVm', md).onchange = () => drawE();
   const close = () => md.remove();
   $('#exX', md).onclick = $('#exCancel', md).onclick = close;
   $('#exOk', md).onclick = async () => {
     const c = calc(); if (!c.sheets) return alert('至少要用一片板材');
-    const ep = estPrice(c.min, c.mat), d = new Date();
+    const vm = $('#exVm', md).checked, ep = estPrice(c.min, c.mat, vm), d = new Date();
     const rec = { id: 'h' + d.getTime(), date: nowStr(), name: $('#exName', md).value.trim() || '（沒命名）', cust: $('#exCust', md).value.trim(), note: $('#exNote', md).value.trim(),
       unit: u, need, mode: S.mode, parts: S.parts.filter(p => p.use).map(p => ({ name: p.name, per: S.mode === 'set' ? p.ratio : S.mode === 'qty' ? p.qty : p.min, w: +(p.bbox[2] - p.bbox[0]).toFixed(2), h: +(p.bbox[3] - p.bbox[1]).toFixed(2), min: +partMin(p).toFixed(3) })),
       plan: R.filter(r => r.k).map(r => ({ sheet: r.sh.name, L: r.sh.L, W: r.sh.W, k: r.k, cap: r.cap, price: +r.sh.price || 0 })),
-      made: c.made, sheets: c.sheets, estMin: +c.min.toFixed(2), estMat: c.mat, matPer: c.sheets ? c.mat / c.sheets : 0, est: ep.lo ? { lo: ep.lo, hi: ep.hi } : null, actual: null, mach: Object.assign({}, S.mach, { tool: S.tool, sp: S.sp }) };
+      made: c.made, sheets: c.sheets, estMin: +c.min.toFixed(2), estMat: c.mat, matPer: c.sheets ? c.mat / c.sheets : 0, est: ep.lo ? { lo: ep.lo, hi: ep.hi } : null, vendorMat: vm, actual: null, mach: Object.assign({}, S.mach, { tool: S.tool, sp: S.sp }) };
     HIST = await storeGet('history', []); HIST.unshift(rec); await storeSet('history', HIST);
     L(`📤 轉出：${rec.name}（${rec.sheets} 片、做 ${rec.made} ${u}、估 ${fmtMin(rec.estMin)}、估價 ${ep.txt}）`);
     if ($('#exDl', md).checked) dl(exportReport(rec), `${rec.name.replace(/[^\w一-鿿-]+/g, '_')}_${rec.date.slice(0, 10)}.txt`, 'text/plain');
@@ -670,23 +699,25 @@ function exportReport(h) {
   return [`PlateNest 轉出　${h.date}`, `訂單：${h.name}${h.cust ? '　客戶：' + h.cust : ''}`, '', `要做：${h.need || '—'} ${h.unit}　做得出：${h.made} ${h.unit}`, '',
     '零件：', ...h.parts.map(p => `  ${p.name}　${p.w}×${p.h} mm　${h.mode === 'set' ? '每套 ' + p.per : '數量 ' + p.per}`), '',
     '板材：', ...h.plan.map(p => `  ${p.sheet}（${p.L}×${p.W}）× ${p.k} 片，一片 ${p.cap} ${h.unit}`), `  共 ${h.sheets} 片`, '',
-    `估加工時間：${fmtMin(h.estMin)}（進給 ${h.mach.feed}、每刀 ${h.mach.step} mm、刀徑 ${h.mach.tool}）`, `估價：${h.est ? h.est.lo + ' ～ ' + h.est.hi + ' 元' : '—'}`, h.note ? '\n備註：' + h.note : ''].join('\r\n');
+    `${h.vendorMat ? '廠商帶料' : '自己買料'}`, `估加工時間：${fmtMin(h.estMin)}（程式的標準時間）`, `估價：${h.est ? h.est.lo + ' ～ ' + h.est.hi + ' 元' : '—'}`, h.note ? '\n備註：' + h.note : ''].join('\r\n');
 }
 
 /* ------------------------------------------------------------ 📜 歷史訂單：回填廠商報價、實際張數 → 估價越來越準 */
 async function drawHistory() {
   HIST = await storeGet('history', []);
-  const m = priceModel();
-  $('#histBody').innerHTML = `<div class="msg i">${m.mid ? `目前學到：加工每分鐘約 <b>${m.lo.toFixed(1)} ～ ${m.hi.toFixed(1)} 元</b>（${m.n} 筆回填）。回填越多，估價範圍越窄。` : `估價還在收集資料：可用的回填 ${m.n} 筆${m.bad ? `（另有 ${m.bad} 筆報價比板材費還低，沒採用：到設定看「廠商報價包含板材費」有沒有勾對）` : ''}，要 3 筆以上才會開始估價。廠商報價出來後，在下面填「實際報價」和「實際用幾張」。`}</div>
-   ${HIST.length ? `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>日期</th><th>訂單／客戶</th><th>零件</th><th>板材（估）</th><th class="n">估時間</th><th class="n">估價</th><th class="n">實際報價</th><th class="n">實際用幾張</th><th>備註</th><th></th></tr>
+  const ms = [false, true].map(vm => { const m = priceModel(vm), k = vm ? '廠商帶料' : '自己買料'; return m.mid ? `${k}：每分鐘約 <b>${m.lo.toFixed(1)} ～ ${m.hi.toFixed(1)} 元</b>（${m.n} 筆）` : `${k}：回填 ${m.n} 筆，要 3 筆以上才開始估` });
+  $('#histBody').innerHTML = `<div class="msg i">${ms.join('<br>')}<br><span class="mut" style="font-size:12px">廠商報價出來後，在下面填「實際報價」和「實際用幾張」，估價會越來越準。</span></div>
+   ${HIST.length ? `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>日期</th><th>訂單／客戶</th><th>零件</th><th>板材（估）</th><th class="n">估時間</th><th class="n">估價</th><th class="n">廠商帶料</th><th class="n">實際報價</th><th class="n">實際用幾張</th><th>備註</th><th></th></tr>
    ${HIST.map((h, i) => `<tr><td>${esc(h.date)}</td><td><b>${esc(h.name)}</b>${h.cust ? '<br><span class="mut">' + esc(h.cust) + '</span>' : ''}</td><td>${h.parts.map(p => esc(p.name)).join('<br>')}</td>
      <td>${h.plan.map(p => `${esc(p.sheet)} ×${p.k}`).join('<br>')}<br><span class="mut">做 ${h.made} ${esc(h.unit)}</span></td><td class="n">${fmtMin(h.estMin)}</td><td class="n">${h.est ? h.est.lo.toLocaleString() + '～' + h.est.hi.toLocaleString() : '—'}</td>
+ <td class="n"><input type="checkbox" data-vm="${i}" ${h.vendorMat ? 'checked' : ''}></td>
      <td class="n"><input data-ap="${i}" value="${h.actual && h.actual.price || ''}" placeholder="元" style="width:84px"></td><td class="n"><input data-as="${i}" data-spin="1" data-min="0" value="${h.actual && h.actual.sheets || ''}" placeholder="${h.sheets}" style="width:54px"></td>
      <td><input data-an="${i}" value="${esc(h.actual && h.actual.note || '')}" style="width:130px"></td><td><button class="sm ghost" data-hdel="${i}" title="刪除">🗑</button></td></tr>`).join('')}</table></div>` : '<p class="mut">還沒有轉出的訂單。排好後按「📤 轉出」。</p>'}`;
   const saveRow = async i => { const h = HIST[i], p = num($(`[data-ap="${i}"]`).value), k = parseInt($(`[data-as="${i}"]`).value), n = $(`[data-an="${i}"]`).value.trim();
     h.actual = (p > 0 || k > 0 || n) ? { price: p > 0 ? p : 0, sheets: k > 0 ? k : 0, note: n, date: nowStr().slice(0, 10) } : null;
     await storeSet('history', HIST); L(`歷史：${h.name} 回填 實際報價 ${p || '—'}、實際 ${k || '—'} 張`); drawHistory() };
   $$('#histBody input[data-ap], #histBody input[data-as], #histBody input[data-an]').forEach(e => e.onchange = () => saveRow(+(e.dataset.ap ?? e.dataset.as ?? e.dataset.an)));
+  $$('#histBody input[data-vm]').forEach(e => e.onchange = async () => { const h = HIST[+e.dataset.vm]; h.vendorMat = e.checked; await storeSet('history', HIST); L(`歷史：${h.name} ${e.checked ? '廠商帶料' : '自己買料'}`); drawHistory() });
   $$('#histBody [data-hdel]').forEach(b => b.onclick = async () => { const i = +b.dataset.hdel; if (!confirm(`刪除「${HIST[i].name}」這筆紀錄？`)) return; L(`歷史：刪除 ${HIST[i].name}`); HIST.splice(i, 1); await storeSet('history', HIST); drawHistory() });
   spinify($('#histBody'));
 }

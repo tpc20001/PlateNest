@@ -37,6 +37,13 @@
     return { idle: '', checking: '檢查中…', norepo: '還沒設定 GitHub 更新來源', latest: `已經是最新版（GitHub：V${esc(up.latest)}）`, newer: `🆕 有新版 V${esc(up.latest)}${up.kind === 'exe' ? '（這次要換外殼，會重開一次）' : '（熱更新，不用重開）'}`, done: '更新好了，重新整理中…',
       downloading: `下載新版中… ${up.pct}%`, restarting: '重新開啟中…', error: '⚠ ' + esc(up.err) }[up.state] || up.state;
   }
+  /** 每一版的更新紀錄（CHANGELOG.json，最新在上） */
+  let CL = null;
+  fetch('CHANGELOG.json', { cache: 'no-store' }).then(r => r.json()).then(j => { CL = j; const b = document.querySelector('#rmLog2'); if (b) b.innerHTML = changeLog() }).catch(() => { });
+  function changeLog() {
+    if (!CL) return '<span class="mut">讀取中…</span>';
+    return CL.map(v => `<div style="margin-bottom:8px"><b>V${esc(v.version)}</b> <span class="mut">${esc(v.date || '')}</span><ul style="margin:2px 0 0;padding-left:18px">${(v.items || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('');
+  }
   function draw() {
     if (!info) return;
     const fa = document.activeElement; if (fa && fa.tagName === 'INPUT' && dlg.contains(fa)) return;   // 正在打字：先不要重畫（不然打的字會被清掉）
@@ -50,25 +57,21 @@
     let h = `<div class="kv" style="margin:6px 0 10px"><div><small>這一版</small><b>V${esc(info.version)}</b></div><div><small>GitHub 最新</small><b>${up && up.latest ? 'V' + esc(up.latest) : '—'}</b></div><div><small>狀態</small>${upText() || '—'}</div></div>`;
     h += `<div class="row"><button id="rmChk">🔍 檢查更新</button>${up && up.state === 'newer' ? `<button class="acc" id="rmGo">⬆ 立即更新到 V${esc(up.latest)}</button>` : ''}
       <label class="row"><input type="checkbox" id="rmAuto" ${s.autoUpdate !== false ? 'checked' : ''}>有新版就自動更新</label></div>
-      <label class="f" style="margin-top:10px">GitHub 更新來源（帳號/專案，例如 yourname/PlateNest）<input id="rmRepo" value="${esc(s.repo || info.defaultRepo || '')}" placeholder="帳號/PlateNest"></label>`;
-    if (loc) h += `<label class="f" style="margin-top:6px">GitHub Token（repo 是私人的才要填；公開的留空）<input id="rmTok" type="password" placeholder="${info.hasToken ? '已經存了（要換再填）' : '公開 repo 留空'}"></label>`;
-    h += `<div class="row" style="margin-top:6px"><button class="sm" id="rmSaveRepo">💾 存更新設定</button></div>`;
+      <div class="mut" style="font-size:12.5px;margin:10px 0 4px">📋 每一版改了什麼（最新的在最上面）</div>
+      <div id="rmLog2" style="max-height:220px;overflow:auto;border:1px solid var(--bd2);border-radius:10px;padding:8px 10px;font-size:12.5px;background:var(--input)">${changeLog()}</div>`;
     if (info.remote) {
       const sv = info.serve || {};
-      h += '<h2 style="margin-top:16px">📱 手機連線（Tailscale）</h2>';
-      if (!loc) h += '<div class="msg i">你現在就是從手機（或別台裝置）連進來的。' + (location.protocol === 'http:' && sv.on ? `要「安裝」成 App，請改開 <b style="user-select:all">${esc(sv.url)}</b>` : '') + '</div>';
-      if (info.tailscale.ok) {
-        h += '<div class="mut" style="font-size:12.5px">手機、平板裝 Tailscale，登入跟電腦同一個帳號，顯示 Connected 後，用 Chrome 打開：</div>';
-        if (sv.on) h += `<div class="msg i" style="margin-top:6px"><b>📲 可以安裝成 App 的網址（https）</b><div style="font:600 16px monospace;margin:6px 0;user-select:all;word-break:break-all">${esc(sv.url)}</div><div style="font-size:12.5px">Chrome 打開 → 右上 ⋮ →「安裝應用程式」（或畫面上的 📲 安裝 App）。第一次開要等幾秒（Tailscale 在申請憑證）。</div></div>`;
-        else h += `<div class="msg w" style="margin-top:6px">現在只有 http 網址：手機只能「建立捷徑」，不能「安裝」。要安裝成 App → 開啟 HTTPS。</div>`;
-        h += '<div class="mut" style="font-size:12.5px;margin-top:6px">備用（http，只能建立捷徑）：</div>' + urls().map(x => `<div style="font:600 14px monospace;margin:4px 0;user-select:all;word-break:break-all">${esc(x)}</div>`).join('');
-        if (loc) h += `<div class="row" style="margin-top:8px">${sv.on ? '<button class="sm" id="rmSvOff">關掉 Tailscale 上 PlateNest 的埠</button>' : `<button class="acc" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…（最多 20 秒）' : '🔒 開啟 HTTPS（手機可以安裝成 App）'}</button>`}</div>`;
-        if (sv.err) h += `<div class="msg w">⚠ ${esc(sv.err)}</div>`;
-        if (sv.fixed443) h += '<div class="msg w">已經把 V0.0.03 誤佔的 443 關掉了（PlateNest 現在用自己的 :' + sv.port + '）。<b>TikLive 的手機網址如果打不開，到 TikLive 裡重新開一次它的 HTTPS。</b></div>';
-        if (sv.others && sv.others.length) h += `<div class="mut" style="font-size:12px">Tailscale 上其他程式用的 HTTPS 埠：${sv.others.map(esc).join('、')}（PlateNest 不會動它們）</div>`;
-        if (sv.enableUrl) h += `<div class="msg i">第一次要到 Tailscale 網站按「開啟」（只要一次）：<br><a href="${esc(sv.enableUrl)}" target="_blank" style="color:var(--cy);word-break:break-all">${esc(sv.enableUrl)}</a><br>開好後回來再按一次「開啟 HTTPS」。</div>`;
-      } else h += '<div class="msg w">這台電腦找不到 Tailscale（沒裝、沒登入，或還在啟動）。裝好登入後按「重新找」。</div>';
-      h += `<div class="row" style="margin-top:6px"><button class="sm" id="rmTs">🔄 重新找 Tailscale</button></div>`;
+      h += '<h2 style="margin-top:16px">📱 用手機／平板操作</h2><div class="mut" style="font-size:12.5px">打開後，手機上的畫面和電腦一模一樣，可以直接排版；排的結果、設定都存在這台電腦。</div>';
+      if (!loc) h += '<div class="msg i">✅ 你現在就是用手機／平板連進來的。</div>';
+      else if (!info.tailscale.ok) h += `<div class="msg w"><b>第 1 步：</b>這台電腦和手機都要裝 <b>Tailscale</b>，登入同一個帳號。<br>裝好、登入後按這裡 → <button class="sm" id="rmTs">🔄 重新檢查</button></div>`;
+      else if (!sv.on) {
+        h += `<div class="msg i"><b>第 1 步 ✓</b> Tailscale 已經裝好。<br><b>第 2 步：</b>按這個按鈕，開啟手機連線 → <button class="acc sm" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…' : '📱 開啟手機連線'}</button></div>`;
+        if (sv.enableUrl) h += `<div class="msg w">第一次要到 Tailscale 網站按一下「開啟」（只要一次）：<br><a href="${esc(sv.enableUrl)}" target="_blank" style="color:var(--cy);word-break:break-all">${esc(sv.enableUrl)}</a><br>開好後回來再按一次「開啟手機連線」。</div>`;
+        if (sv.err && !sv.enableUrl) h += `<div class="msg w">⚠ ${esc(sv.err)}</div>`;
+      } else {
+        h += `<div class="msg i"><b>✓ 手機連線已經開啟。</b>手機（Tailscale 開著）用 Chrome 打開這個網址：<div style="font:600 16px monospace;margin:6px 0;user-select:all;word-break:break-all">${esc(sv.url)}</div>再按右上「⋮ →<b>安裝應用程式</b>」，以後點手機桌面上的圖示就能用。</div>`;
+        if (loc) h += '<details style="margin-top:4px"><summary>其他</summary><div class="row" style="margin-top:6px"><button class="sm" id="rmSvOff">關閉手機連線</button></div></details>';
+      }
     }
     if (loc) h += `<h2 style="margin-top:16px">🖥 程式</h2>
       <label class="row"><input type="checkbox" id="rmKeep" ${s.keep ? 'checked' : ''}>常駐：電腦視窗關掉後，程式繼續開著給手機用</label>
@@ -78,10 +81,6 @@
     $('#rmChk').onclick = async () => { up = { state: 'checking' }; draw(); up = await api('/api/update/check', {}); draw(); };
     if ($('#rmGo')) $('#rmGo').onclick = () => doApply();
     $('#rmAuto').onchange = e => api('/api/sys', { autoUpdate: e.target.checked }).then(refresh);
-    $('#rmSaveRepo').onclick = async () => {
-      const b = { repo: $('#rmRepo').value.trim() }; if ($('#rmTok') && $('#rmTok').value) b.ghToken = $('#rmTok').value.trim();
-      await api('/api/sys', b); up = { state: 'checking' }; draw(); up = await api('/api/update/check', {}); await refresh();
-    };
     if ($('#rmTs')) $('#rmTs').onclick = async () => { await api('/api/tailscale', {}); await refresh() };
     if ($('#rmSvOn')) $('#rmSvOn').onclick = async () => { serveBusy = true; draw(); try { info.serve = await api('/api/serve', { on: true }) } catch (e) { } serveBusy = false; await refresh() };
     if ($('#rmSvOff')) $('#rmSvOff').onclick = async () => { info.serve = await api('/api/serve', { on: false }); await refresh() };
