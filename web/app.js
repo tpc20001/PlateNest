@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.31';
+const VERSION = '0.0.32';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -366,7 +366,8 @@ function drawOut(keepFocus) {
      ${sheetsNeeded(r, sheet, use)}
      <div class="row webhide" style="margin-top:10px;gap:6px"><button class="sm" id="edgeTry" title="外圍不能用的寬度改小一點試算看看（客戶同意才用）">📏 調整外圍試試</button><span id="edgeBox"></span></div>
      <div id="edgeRes"></div>
-     <div id="prev" style="margin-top:6px">${svgLayout(r, sheet, use)}</div>`;
+     <div class="row" style="margin-top:8px;gap:6px"><button class="sm tog ${VIEW.ext ? 'on' : ''}" id="tgExt" title="零件實際用到的範圍（虛線，尾數 0 或 5）">⬚ 實際範圍</button><button class="sm tog ${VIEW.ovl ? 'on' : ''}" id="tgOvl" title="其他有勾的板材從左下角疊上來比大小">⧉ 疊合板材</button></div>
+     <div id="prev" style="margin-top:6px">${svgLayout(r, sheet, use, false, 0, VIEW)}</div>`;
     h = h.includes('<!--RES-->') ? h.replace('<!--RES-->', res) : res + h;
     h += WEB ? `<div class="exBig"><div class="row" style="justify-content:center;gap:10px"><button class="acc" id="dlPdf">⬇ 下載 PDF</button><button class="acc" id="dlDxf">⬇ 下載 DXF</button></div><div class="mut" style="font-size:12px">PDF 給廠商看・DXF 給 CAM</div></div>`
       : `<div class="exBig"><button class="acc" id="exOne">📤 轉出</button><div class="mut" style="font-size:12.5px">確認板材 → 估時間、估價 → 存進「訂單」（DXF、PDF 在那邊下載）</div><div id="exDone"></div></div>`;
@@ -397,6 +398,7 @@ function drawOut(keepFocus) {
     const { r, sheet } = S.result, per = S.cmpUnit === '套' ? r.sets : r.total, need = S.cmpNeed || 0;
     exportDlg([{ label: `${sheet.name}`, use: [{ name: sheet.name, k: need > 0 && per ? Math.ceil(need / per) : 1, cap: per }] }, ...plansC()]);
   };
+  if ($('#tgExt')) { $('#tgExt').onclick = () => { VIEW.ext = !VIEW.ext; redrawPrev() }; $('#tgOvl').onclick = () => { VIEW.ovl = !VIEW.ovl; redrawPrev() } }
   if ($('#edgeTry')) $('#edgeTry').onclick = () => {
     const sh = S.result.sheet;
     $('#edgeBox').innerHTML = `外圍 ${sh.border || 0} → <input id="edgeV" value="${Math.max(0, (sh.border || 0) - 2)}" data-spin="0.5" data-min="0" style="width:56px"> mm <button class="sm acc" id="edgeGo">試算</button>`;
@@ -455,13 +457,32 @@ function sheetsNeeded(r, sheet, use) {
   else if (K > 1) h += `<div class="msg i">一片排不完 → <b>要 ${K} 片</b>（${stockTxt}${K > stock ? `，<b style="color:var(--bad)">不夠 ${K - stock} 片</b>` : stock === Infinity ? '' : ' ✓'}）</div>`;
   return h;
 }
-function svgLayout(r, sheet, use, light, px) {
-  const pad = 4, L = sheet.L, W = sheet.W, b = sheet.border || 0;
-  let g = `<rect x="0" y="${-W}" width="${L}" height="${W}" fill="${light ? '#fff' : '#1b232d'}" stroke="${light ? '#333' : '#5a6676'}" stroke-width=".6"/>`;
-  if (b) g += `<path d="M0,${-W}h${L}v${W}h${-L}z M${b},${-W + b}v${W - 2 * b}h${L - 2 * b}v${-(W - 2 * b)}z" fill="#ff4d6d22" fill-rule="evenodd"/>`;
+/** 預覽的兩個切換：實際範圍（虛線框）、疊合板材（其他勾的板材從左下角疊上來） */
+const VIEW = { ext: false, ovl: false };
+const OVL_C = ['#ffb020', '#43d9ff', '#b98cff', '#7ee081', '#ff7aa8'];
+function redrawPrev() {
+  if (!S.result) return; const { r, sheet } = S.result;
+  $('#prev').innerHTML = svgLayout(r, sheet, S.parts.filter(p => p.use), false, 0, VIEW);
+  $('#tgExt').classList.toggle('on', VIEW.ext); $('#tgOvl').classList.toggle('on', VIEW.ovl);
+}
+function svgLayout(r, sheet, use, light, px, ov) {
+  const others = ov && ov.ovl ? S.sheets.filter(s => s.on !== false && !s.hide && s.name !== sheet.name) : [];
+  const pad = 4, L = Math.max(sheet.L, ...others.map(s => +s.L)), W = Math.max(sheet.W, ...others.map(s => +s.W)), b = sheet.border || 0, fs = Math.max(L, W) / 45;
+  const sL = sheet.L, sW = sheet.W;
+  let g = `<rect x="0" y="${-sW}" width="${sL}" height="${sW}" fill="${light ? '#fff' : '#1b232d'}" stroke="${light ? '#333' : '#5a6676'}" stroke-width=".6"/>`;
+  if (b) g += `<path d="M0,${-sW}h${sL}v${sW}h${-sL}z M${b},${-sW + b}v${sW - 2 * b}h${sL - 2 * b}v${-(sW - 2 * b)}z" fill="#ff4d6d22" fill-rule="evenodd"/>`;
   for (const pl of r.placements) { const { p, loops } = placed(pl); const c = COLORS[use.findIndex(q => q.id === p.id) % COLORS.length];
     g += `<path d="${loops.map(l => 'M' + l.map(([x, y]) => `${x.toFixed(2)},${(-y).toFixed(2)}`).join('L') + 'Z').join(' ')}" fill="${c}33" fill-rule="evenodd" stroke="${c}" stroke-width=".4"/>` }
-  return `<svg xmlns="http://www.w3.org/2000/svg" ${px ? `width="${px}" height="${Math.round(px * (W + 2 * pad) / (L + 2 * pad))}" ` : ''}viewBox="${-pad} ${-W - pad} ${L + 2 * pad} ${W + 2 * pad}">${g}</svg>`;
+  if (ov && ov.ext && r.placements.length) {        // 實際範圍：零件最右、最上 → 進位到 5 的倍數
+    let mx = 0, my = 0; for (const pl of r.placements) for (const l of placed(pl).loops) for (const [x, y] of l) { if (x > mx) mx = x; if (y > my) my = y }
+    const ex = Math.ceil(mx / 5) * 5, ey = Math.ceil(my / 5) * 5;
+    g += `<rect x="0" y="${-ey}" width="${ex}" height="${ey}" fill="none" stroke="#fff" stroke-width="${fs / 8}" stroke-dasharray="${fs / 2} ${fs / 3}"/><text x="${ex - fs * .3}" y="${-ey + fs * 1.1}" text-anchor="end" font-size="${fs}" fill="#fff" style="paint-order:stroke;stroke:#000;stroke-width:${fs / 5}">實際 ${ex}×${ey}</text>`;
+  }
+  others.forEach((s, k) => { const c = OVL_C[k % OVL_C.length];       // 疊合：從左下角疊上來
+    g += `<rect x="0" y="${-s.W}" width="${s.L}" height="${s.W}" fill="${c}10" stroke="${c}" stroke-width="${fs / 7}"/><text x="${s.L - fs * .3}" y="${-s.W - fs * .3}" text-anchor="end" font-size="${fs}" fill="${c}">${esc(s.name)}</text>` });
+  if (others.length) g += `<text x="${sL - fs * .3}" y="${-sW - fs * .3}" text-anchor="end" font-size="${fs}" fill="#c4cdd8">${esc(sheet.name)}（現在）</text>`;
+  const top = others.length ? fs * 1.4 : 0;
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${px ? `width="${px}" height="${Math.round(px * (W + 2 * pad) / (L + 2 * pad))}" ` : ''}viewBox="${-pad} ${-W - pad - top} ${L + 2 * pad} ${W + 2 * pad + top}">${g}</svg>`;
 }
 function layoutDxf(lay = S.result) {
   const { r, sheet } = lay; const o = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
