@@ -220,6 +220,9 @@
 - 板材表 WEB：無標題列（.sTitle 隱藏）、欄 ✓ 長 寬 留邊 庫存 ✕（data-del＋confirm）、最後一列 #addSheetRow；`NEAT_MAP` 網頁版 [0,1,3]；刀具／間距移到 .goRow（拉桿右邊），間距不再自動。
 - 手機：三個固定視窗（32%／30%／其餘），#split／#gBC 只當 8px 空隙（使用者最後決定不要拖曳）；板材卡 flex column，#sheetsBox 捲、goRow 固定在下面。`#sheets tr:first-child{will-change:auto}` 讓表頭 sticky 正常。
 
+## 3b-25. V0.0.28
+- 網頁版 #go 完成後 `scrollToEnd()`：rAF 1.6 秒 ease-out 捲到底（手機捲 #out，寬螢幕捲右欄），touch／wheel 中斷。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

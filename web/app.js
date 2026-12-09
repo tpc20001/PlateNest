@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.27';
+const VERSION = '0.0.28';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -306,7 +306,17 @@ $('#go').onclick = async () => {
   const best = S.compare.filter(c => c.sheet.on !== false && !bannedBy(c.sheet.name).length && cap(c) > 0).sort((a, b) => cap(b) - cap(a))[0];
   if (!best) { S.result = null; drawOut(); return }
   await showSheet(S.sheets.findIndex(s => s.name === best.sheet.name));
+  if (WEB) scrollToEnd();
 };
+/** 網頁版：排完之後慢慢捲到最下面（看得到下載按鈕），1.6 秒、先快後慢 */
+function scrollToEnd(ms = 1600) {
+  const el = document.body.classList.contains('web3') ? $('#out') : $('#wrap > .col:last-child'); if (!el) return;
+  const y0 = el.scrollTop, y1 = el.scrollHeight - el.clientHeight; if (y1 <= y0 + 2) return;
+  const t0 = performance.now(), ease = t => 1 - Math.pow(1 - t, 3);
+  let stop = false; const cancel = () => { stop = true }; el.addEventListener('touchstart', cancel, { once: true }); el.addEventListener('wheel', cancel, { once: true });
+  const step = now => { if (stop) return; const t = Math.min(1, (now - t0) / ms); el.scrollTop = y0 + (y1 - y0) * ease(t); if (t < 1) requestAnimationFrame(step) };
+  requestAnimationFrame(step);
+}
 async function compareRun() {
   const J = jobFor(); if (!J) return false;
   const ps = J.ps, opt = J.opt; S.cmpNeed = J.need;
