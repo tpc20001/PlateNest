@@ -26,6 +26,12 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--acc)}
 button{background:var(--btn);border:1px solid var(--bd2);color:var(--tx);border-radius:9px;padding:7px 12px;font:inherit;cursor:pointer}
 button:hover{background:var(--btnh)}button.acc{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}button.sm{padding:3px 8px;font-size:12.5px}
 button:disabled{opacity:.4}
+.spin{display:inline-flex;align-items:stretch}.spin input{border-radius:8px 0 0 8px}.spin .sb{display:flex;flex-direction:column}.spin .sb button{padding:0 6px;font-size:9px;line-height:1;border-radius:0;flex:1;min-height:0}.spin .sb button:first-child{border-radius:0 8px 0 0}.spin .sb button:last-child{border-radius:0 0 8px 0;border-top:0}
+button.ghost{background:none;border-color:transparent;color:var(--sub);padding:2px 6px}button.ghost:hover{background:var(--btnh);color:var(--tx)}
+.pop{position:absolute;z-index:40;background:var(--card);border:1px solid var(--bd2);border-radius:10px;padding:6px;box-shadow:0 6px 24px #000a;display:flex;flex-direction:column;gap:4px}
+.pop button{text-align:left}button.danger{color:var(--bad)}
+.modal{position:fixed;inset:0;background:#000c;z-index:60;display:flex;align-items:center;justify-content:center;padding:10px}
+.modal .box{background:var(--card);border:1px solid var(--bd2);border-radius:16px;width:min(760px,100%);max-height:100%;overflow:auto;padding:12px}
 .drop{border:2px dashed var(--bd2);border-radius:12px;padding:18px;text-align:center;color:var(--sub);cursor:pointer}.drop.hot,.drop:hover{border-color:var(--cy);color:var(--tx)}
 .part{display:flex;gap:10px;background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:8px;margin-top:8px}
 .part.off{opacity:.45}.part svg{width:78px;height:62px;flex:none;background:#0b0f14;border-radius:8px}
@@ -40,7 +46,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}tr.pick{background:#2633
 .msg{padding:7px 10px;border-radius:9px;margin:6px 0;font-size:13px}.msg.w{background:#f0ad4e18;border:1px solid #f0ad4e55}.msg.i{background:#2f9bff14;border:1px solid #2f9bff55}
 .mut{color:var(--sub)}#busy{display:none;color:var(--warn)}
 details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
-@media (max-width:860px){#sheets input{width:56px!important}#sheets td:nth-child(2) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto}.col{overflow:visible;padding-bottom:0}}
+@media (max-width:860px){#sheets input:not([type=checkbox]):not([type=radio]){width:52px!important}#sheets td:nth-child(3) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto}.col{overflow:visible;padding-bottom:0}}
 </style>
 </head>
 <body>
@@ -50,22 +56,23 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
  <div class="col">
   <div class="card"><h2>🧩 零件</h2>
    <div class="drop" id="drop"><b>📥 拖 STEP／DXF 進來</b><br>或點這裡選檔案（可以一次很多個）<input id="fi" type="file" accept=".step,.stp,.dxf,.STEP,.STP,.DXF" multiple hidden></div>
-   <div class="row" style="margin-top:10px"><span class="mut">數量的算法：</span>
-    <div class="seg" id="mode"><button data-m="qty">指定數量</button><button data-m="ratio">比例</button><button data-m="min">至少＋塞滿</button><button data-m="fill">塞滿</button></div></div>
-   <div id="modeHelp" class="mut" style="font-size:12.5px;margin-top:6px"></div>
+   <div id="tgtBox" style="margin-top:10px"></div>
+   <details id="adv" style="margin-top:4px"><summary>進階算法</summary>
+    <div class="row" style="margin-top:6px"><div class="seg" id="mode"><button data-m="set">一套一套（預設）</button><button data-m="qty">每個零件指定數量</button><button data-m="min">至少幾個＋塞滿</button></div></div>
+    <div id="modeHelp" class="mut" style="font-size:12.5px;margin-top:6px"></div></details>
    <div id="parts"></div>
   </div>
  </div>
  <div class="col">
   <div class="card"><h2>📐 板材</h2>
-   <div style="overflow-x:auto"><table id="sheets"><tr><th></th><th>名稱</th><th>長 X</th><th>寬 Y</th><th>外圍不能用</th><th></th></tr></table></div>
+   <div style="overflow-x:auto"><table id="sheets"></table></div>
    <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
     <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
     <label class="f">零件間距<input id="sp" style="width:70px"></label>
     <label class="f" title="排版時把零件畫在方格紙上算。格子越小越準（可以排得更緊），但越慢">精度（排版格子大小）<select id="res"><option value="0.5">快：格子 0.5 mm</option><option value="0.25">準：格子 0.25 mm（慢約 4 倍）</option></select></label>
     <label class="row" style="margin-top:14px"><input type="checkbox" id="pairs">試互扣（兩個一組）</label></div>
    <div class="mut" style="font-size:12px;margin-top:4px" id="spHint"></div>
-   <div class="row" style="margin-top:10px"><button class="acc" id="go">▶ 排版</button><button id="cmp">⚖ 比較全部板材</button></div>
+   <div class="row" style="margin-top:10px"><button class="acc" id="go">▶ 排版</button><button id="cmp">⚖ 比較勾選的板材</button></div>
   </div>
   <div class="card" id="out" hidden></div>
  </div>

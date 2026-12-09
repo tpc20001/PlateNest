@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.04.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.06.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -89,6 +89,22 @@
 | 更新 | Releases 放 update.json＋程式 zip（熱更新不用關）＋外殼 zip；SHA-256 檢查；開 1 分鐘後、每 6 小時檢查；按了才更新；內附 cacert（有些 Windows 缺 GitHub 根憑證） | 直接換整個 EXE；開程式就檢查、預設自動 | 加 SHA-256、cacert；檔案大了再考慮熱更新 |
 | Actions | 編譯檢查、模組檢查、畫面 smoke test、截圖推 ui-shots 分支給 AI 看、`--latest`；可用 RELEASE_TOKEN 放到另一個公開 repo | 測試＋打包＋發版 | 可以加畫面截圖 |
 | 手機 | 連線狀態列、QR code（hz_qr.py 純 Python）、PNG 圖示自己畫 | 有斷線提示；沒有 QR | QR 可以加 |
+
+## 3b-4. V0.0.05
+- **訂單下板最省料**（`Nest.planOrder`）：比較板材後填「要做幾個」→ 每種板材幾片、最多混 3 種，照板材總面積→片數→種類數→多出排。使用者原話：訂 1000 片，一片放 334 做 3 片 OK；一片放 800 要做 2 片浪費 600 不選；也要能大的 2 片＋小的 1 片這種搭配。
+- 指定數量模式按比較：用 ratio＝qty 塞滿算一片幾套。
+- **LOG**（`web/log.js`）：每一步寫 LOG，存電腦 `%APPDATA%\PlateNest\LOG\日期.log`；📜 LOG 下載 .txt。使用者偏好：有問題他手動傳 LOG 檔，不要自動上傳 GitHub。
+- 計算中顯示步驟＋秒數＋⏹ 停止。精度改名「排版格子大小」。
+- STEP 只留外框＋穿透孔（上下兩面都有的洞），Pocket 忽略。使用者說 V0.0.02 拖一個有 Pocket 的零件會卡住 → **還沒拿到檔案**，等他傳 STEP 或 LOG。
+- 開發起手包 AppKit（通用版，Example）另外做好了，以後新軟體都用它開始。
+
+## 3b-5. V0.0.06（使用者語音交代的一大串）
+- 數量：主模式 `set`（每套幾個＝ratio，內部用 ratio 模式、不多塞）；「要做多少」tgtMin～tgtMax 可不填／先填／後填／範圍。舊「指定數量」「至少＋塞滿」收進「進階算法」；「塞滿」「比例」併進 set。客戶的說法是「一套 A 三個、B 五個」，不要叫比例。
+- 數字欄 ▲▼＋滾輪（`spinify()`，`data-spin`）。
+- 📐 調整角度對話框（`angleDlg()`）：放大零件、格線、虛線外框＋尺寸、下方半透明扇形量角器（−90～+90，指針往左＝逆時針＝正）、±1／±0.1、滾輪 0.1（Shift 1）、自動擺正、轉 90、歸零。使用者說卡榫板常有斜的，擺正很重要；想要像手機相機那種轉盤。
+- 板材：on（勾選比較）、price、stock（''＝不限）。刪除改到「⋯」選單（還有複製），要 confirm。
+- planOrder 加 price／stock／max／sort。使用者說：最划算不一定是排最多的，大板／特殊板比較貴，要能自己選。
+- 使用者 V0.0.05 填 80 個可以跑了（V0.0.02 卡 5～6 分鐘，原因不明；有 LOG 了，再卡就看 LOG）。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

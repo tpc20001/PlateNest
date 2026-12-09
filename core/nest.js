@@ -290,24 +290,30 @@
     }).sort((p, q) => q.count - p.count || q.perArea - p.perArea);
   }
 
-  /** 訂單怎麼下板最省料：need＝要做幾個（或幾套）；opts＝[{name, cap（一片放幾個）, area（一片面積）}]。
-   *  每種板材幾片（最多混 3 種），加起來 ≥ need；照「買的板材總面積」最少排，再看多出幾個、片數。回傳前 n 個方案 */
-  function planOrder(opts, need, n) {
-    need = Math.max(1, Math.floor(need)); n = n || 8;
-    const T = opts.map((o, i) => Object.assign({ i }, o)).filter(o => o.cap > 0);
+  /** 訂單怎麼下板最省料。
+   *  opts：[{name, cap（一片放幾個／幾套）, area（一片面積）, price（一片單價，可不填）, stock（庫存幾片，不填＝不限）}]
+   *  need：至少要幾個；o：{max（最多幾個，範圍上限，可不填）, sort：'cost'（最省錢／省料）|'extra'（多出最少）|'sheets'（片數最少）, n}
+   *  每種板材幾片（最多混 3 種）、加起來 ≥ need、不超過庫存。在範圍內的排前面。 */
+  function planOrder(opts, need, o) {
+    if (typeof o === 'number') o = { n: o };
+    o = o || {}; need = Math.max(1, Math.floor(need)); const n = o.n || 8, maxN = o.max > need ? Math.floor(o.max) : need;
+    const T = opts.map((x, i) => Object.assign({ i }, x)).filter(x => x.cap > 0);
     if (!T.length) return [];
+    const priced = T.every(t => t.price > 0);
+    const stock = t => (t.stock === '' || t.stock == null || !isFinite(t.stock)) ? Infinity : Math.max(0, Math.floor(t.stock));
     const plans = new Map();
     const add = cnt => {
+      if (cnt.some((k, j) => k > stock(T[j]))) return;
       const key = cnt.join(','); if (plans.has(key)) return;
-      let cap = 0, area = 0, sheets = 0;
-      cnt.forEach((k, j) => { cap += k * T[j].cap; area += k * T[j].area; sheets += k });
+      let cap = 0, area = 0, sheets = 0, cost = 0;
+      cnt.forEach((k, j) => { cap += k * T[j].cap; area += k * T[j].area; sheets += k; cost += k * (T[j].price || 0) });
       if (cap < need || !sheets) return;
-      plans.set(key, { use: cnt.map((k, j) => ({ name: T[j].name, i: T[j].i, k, cap: T[j].cap })).filter(x => x.k), cap, extra: cap - need, area, sheets, eff: Math.round(need / cap * 1000) / 10 });
+      plans.set(key, { use: cnt.map((k, j) => ({ name: T[j].name, i: T[j].i, k, cap: T[j].cap })).filter(x => x.k), cap, extra: cap - need, area, sheets, cost: priced ? cost : null, inRange: cap <= maxN, eff: Math.round(need / cap * 1000) / 10 });
     };
-    const max = T.map(t => Math.ceil(need / t.cap));
+    const max = T.map(t => Math.min(Math.ceil(need / t.cap), stock(t)));
     const z = () => T.map(() => 0);
     for (let a = 0; a < T.length; a++) {
-      const c = z(); c[a] = max[a]; add(c);
+      const c = z(); c[a] = Math.ceil(need / T[a].cap); add(c);
       for (let b = a + 1; b < T.length; b++) for (let ka = 0; ka <= max[a]; ka++) {
         const rest = need - ka * T[a].cap; const c2 = z(); c2[a] = ka; c2[b] = Math.max(0, Math.ceil(rest / T[b].cap)); add(c2);
         for (let d = b + 1; d < T.length; d++) for (let kb = 1; kb <= max[b] && ka * T[a].cap + kb * T[b].cap < need; kb++) {
@@ -315,12 +321,11 @@
         }
       }
     }
-    const all = [...plans.values()].sort((p, q) => p.area - q.area || p.sheets - q.sheets || p.use.length - q.use.length || p.extra - q.extra);
+    const key = p => o.sort === 'extra' ? [p.extra, priced ? p.cost : p.area, p.sheets] : o.sort === 'sheets' ? [p.sheets, priced ? p.cost : p.area, p.extra] : [priced ? p.cost : p.area, p.sheets, p.use.length, p.extra];
+    const cmp = (p, q) => { if (p.inRange !== q.inRange) return p.inRange ? -1 : 1; const a = key(p), b = key(q); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return p.use.length - q.use.length };
+    const all = [...plans.values()].sort(cmp);
     const out = all.slice(0, n);
-    for (const t of T) {                       // 每種板材「只用這一種」的方案也列出來比較
-      const one = all.find(p => p.use.length === 1 && p.use[0].i === t.i);
-      if (one && !out.includes(one)) out.push(one);
-    }
+    for (const t of T) { const one = all.find(p => p.use.length === 1 && p.use[0].i === t.i); if (one && !out.includes(one)) out.push(one) }
     return out;
   }
 
