@@ -199,7 +199,18 @@
 
   /** 每個零件的排版單位：single（4 個方向或只有 0°）、pair（有的話；一對也可以轉 0／90／180／270） */
   function buildUnits(parts, R, res, extra, usePairs, neat) {
-    return parts.map(p => {
+    return parts.map(p0 => {
+      // 0° 不能用（例如只能轉 90°）：先把零件轉到第一個可以的角度當「0」，排完再把角度加回去
+      const r0 = rotsOf(p0)[0];
+      let p = p0;
+      if (r0) { p = NORM.get(p0); if (!p) NORM.set(p0, p = Object.assign({}, p0, { angle: (p0.angle || 0) + r0, rots: rotsOf(p0).map(r => (r - r0 + 360) % 360) })) }
+      const U = buildOne(p, R, res, extra, usePairs, neat);
+      if (r0) for (const k of ['single', 'pair', 'rowp']) for (const m of (U[k] || [])) for (const q of m.members) if (!q._r0) { q.rot = (q.rot + r0) % 360; q._r0 = 1 }
+      return U;
+    });
+  }
+  function buildOne(p, R, res, extra, usePairs, neat) {
+    {
       const base = p.angle || 0; const rots = rotsOf(p);
       const PA = placeAt0(rotPts(p.outer, base));
       const single = rots.map(r => { const m = unitMask([{ pts: PA, rot: 0 }], r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m });
@@ -216,7 +227,7 @@
         rowp = rp.flatMap(pr => rots.map(r => { const m = unitMask(pr.members, r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m }));
       }
       return { single, pair, rowp };
-    });
+    }
   }
 
   /**
@@ -261,12 +272,12 @@
     return best;
   }
   /** 沿對角線鏡射（x↔y）：先把擺正角度轉進去；排完 (x,y)→(y,x)、轉角 r→−r 就是原本的零件（只有旋轉） */
-  /** 這個零件可以轉哪些角度：p.rots＝[90,180,270] 裡勾的（0° 一定可以）；舊的 allowRotate:false＝只能 0° */
+  /** 這個零件可以轉哪些角度：p.rots＝[0,90,180,270] 裡勾的（都沒勾＝0°）；舊的 allowRotate:false＝只能 0° */
   function rotsOf(p) {
-    if (Array.isArray(p.rots)) return [0, ...p.rots.map(r => ((r % 360) + 360) % 360).filter(r => r && r % 90 === 0)].filter((r, i, a) => a.indexOf(r) === i);
+    if (Array.isArray(p.rots)) { const r = [...new Set(p.rots.map(r => ((r % 360) + 360) % 360).filter(r => r % 90 === 0))].sort((a, b) => a - b); return r.length ? r : [0] }
     return p.allowRotate === false ? [0] : [0, 90, 180, 270];
   }
-  const PAIRS = new WeakMap(), MIRS = new WeakMap(), LAT = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
+  const PAIRS = new WeakMap(), MIRS = new WeakMap(), LAT = new WeakMap(), NORM = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
   function mirPart(p) {
     let m = MIRS.get(p);
     if (!m) MIRS.set(p, m = Object.assign({}, p, { outer: rotPts(p.outer, p.angle || 0).map(([x, y]) => [y, x]), angle: 0, rots: rotsOf(p).map(r => (360 - r) % 360) }));   // 鏡射後轉 r ＝ 原本轉 −r
