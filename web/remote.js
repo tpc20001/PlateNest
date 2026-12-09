@@ -76,7 +76,6 @@
         if (sv.err && !sv.enableUrl) h += `<div class="msg w">⚠ ${esc(sv.err)}</div>`;
       } else {
         h += `<div class="msg i"><b>手機上這樣做：</b>打開 Tailscale → 用 Chrome 開這個網址：<div class="row" style="margin:6px 0;gap:6px"><span style="font:600 15px monospace;user-select:all;word-break:break-all">${esc(sv.url)}</span><button class="sm" id="rmCopy">📋 複製</button></div>再按右上「⋮ → <b>安裝應用程式</b>」，手機桌面就會多一個 PlateNest 圖示，以後點它就好。</div>`;
-        if (loc) h += '<details style="margin-top:4px"><summary>其他</summary><div class="row" style="margin-top:6px"><button class="sm" id="rmSvOff">關閉手機連線</button></div></details>';
       }
     }
     if (loc) h += `<h2 style="margin-top:16px">🖥 程式</h2>
