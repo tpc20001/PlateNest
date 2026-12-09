@@ -1,15 +1,16 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.04';
+const VERSION = '0.0.05';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
 const LS = { get(k, d) { try { const v = localStorage.getItem('pn_' + k); return v == null ? d : JSON.parse(v) } catch (e) { return d } }, set(k, v) { try { localStorage.setItem('pn_' + k, JSON.stringify(v)) } catch (e) { } if (window.PNSync) PNSync(k, v) } };
+const L = (m, lvl) => window.LOGX && LOGX.add(m, lvl);
 const COLORS = ['#43d9ff', '#f0ad4e', '#45d483', '#ff6b9a', '#b18cff', '#ffd84d', '#4dd0c8', '#ff8a4d'];
 const S = {
   parts: [], files: {}, mode: LS.get('mode', 'qty'), fillRest: LS.get('fillRest', true),
   sheets: LS.get('sheets', [{ name: '電木 300×80', L: 300, W: 80, border: 3 }, { name: '碳纖 300×200', L: 300, W: 200, border: 5 }, { name: '碳纖 400×300', L: 400, W: 300, border: 5 }]),
-  cur: LS.get('cur', 0), tool: LS.get('tool', 1.49), sp: LS.get('sp', 3), res: LS.get('res', 0.5), pairs: LS.get('pairs', true), result: null, compare: null,
+  cur: LS.get('cur', 0), tool: LS.get('tool', 1.49), sp: LS.get('sp', 3), res: LS.get('res', 0.5), pairs: LS.get('pairs', true), need: LS.get('need', ''), result: null, compare: null,
 };
 $('#ver').textContent = VERSION;
 const save = () => { for (const k of ['mode', 'fillRest', 'sheets', 'cur', 'tool', 'sp', 'res', 'pairs']) LS.set(k, S[k]) };
@@ -25,18 +26,23 @@ let uid = 0;
 async function load(files) {
   for (const f of files) {
     const ext = f.name.split('.').pop().toLowerCase(), base = f.name.replace(/\.[^.]+$/, '');
-    const text = await readLatin1(f); const fid = 'f' + (++uid);
+    L(`讀檔：${f.name}（${(f.size / 1024).toFixed(0)} KB）`); busy(`讀 ${f.name}…`);
+    if (window.LOGX) await LOGX.flush();                       // 先把 LOG 存到電腦，萬一卡住也知道卡在哪個檔
+    await new Promise(r => setTimeout(r, 30));
+    const text = await readLatin1(f); const fid = 'f' + (++uid); const t0 = performance.now(); const n0 = S.parts.length;
     try {
       if (ext === 'dxf') { S.files[fid] = { kind: 'dxf', text, base, opt: { minFeature: 0, scale: 1 } }; addDxf(fid) }
       else { S.files[fid] = { kind: 'step', text, base }; addStep(fid) }
-    } catch (err) { alert(`${f.name} 讀不懂：${err}`) }
+      for (const p of S.parts.slice(n0)) L(`  → ${p.name}：${p.loops.length} 個圖形（外框 ${p.loops[p.outer].length} 點）、${(p.bbox[2] - p.bbox[0]).toFixed(1)}×${(p.bbox[3] - p.bbox[1]).toFixed(1)} mm${p.thickness ? '、厚 ' + p.thickness : ''}${(p.warnings || []).length ? '；' + p.warnings.join('；') : ''}${(p.ask || []).length ? '；要確認：' + p.ask.join('；') : ''}`);
+      L(`  讀好了（${Math.round(performance.now() - t0)} ms，${S.parts.length - n0} 個零件）`);
+    } catch (err) { L(`${f.name} 讀不懂：${err && err.stack || err}`, 'err'); alert(`${f.name} 讀不懂：${err}`) }
   }
-  drawParts();
+  busy(); drawParts();
 }
 function addStep(fid, orient) {
   const F = S.files[fid]; const ps = Step2D.loadStep(F.text, F.base, { orient: orient || {} });
   if (!ps.length) return alert(`${F.base}：找不到板件`);
-  for (const p of ps) S.parts.push(mkPart(fid, p, { thickness: p.thickness, ask: p.ask, axes: p.axes, axis: p.axis, flipped: p.flipped, solid: p.solid }));
+  for (const p of ps) S.parts.push(mkPart(fid, p, { thickness: p.thickness, warnings: p.warnings, ask: p.ask, axes: p.axes, axis: p.axis, flipped: p.flipped, solid: p.solid }));
 }
 function addDxf(fid) {
   const F = S.files[fid]; const r = Dxf2D.loadDxf(F.text, F.base, F.opt);
@@ -127,13 +133,27 @@ $('#res').onchange = () => { S.res = num($('#res').value); save() }; $('#pairs')
 spHint(); drawSheets(); drawParts();
 
 /* ------------------------------------------------------------ 排版（背景算） */
-let worker = null;
+let worker = null, busyT = 0, busyStart = 0, busyMsg = '';
+function busy(msg) {                     // 畫面上顯示：現在在做哪一步、做了幾秒
+  clearInterval(busyT); const b = $('#busy');
+  if (!msg) { b.style.display = 'none'; return }
+  busyMsg = msg; busyStart = Date.now(); b.style.display = 'inline';
+  const draw = () => { const sec = Math.round((Date.now() - busyStart) / 1000); b.innerHTML = `⏳ ${esc(busyMsg)} <span class="mut">${sec} 秒</span>${worker && $('#go').disabled ? ' <button class="sm" id="stopJob">⏹ 停止</button>' : ''}`; const st = $('#stopJob'); if (st) st.onclick = stopJob };
+  draw(); busyT = setInterval(draw, 1000);
+}
+let jobDone = null;
+function stopJob() {
+  if (worker) { worker.terminate(); worker = null }
+  L(`按了停止（「${busyMsg}」做了 ${Math.round((Date.now() - busyStart) / 1000)} 秒）`, 'warn');
+  if (jobDone) jobDone({ ok: false, message: '已停止', stopped: true });
+}
 function run(msg) {
   return new Promise(ok => {
-    if (!worker) { try { worker = new Worker('worker.js') } catch (e) { worker = null } }
-    $('#busy').style.display = 'inline'; $('#go').disabled = $('#cmp').disabled = true;
-    const done = r => { $('#busy').style.display = 'none'; $('#go').disabled = $('#cmp').disabled = false; ok(r) };
-    if (worker) { worker.onmessage = e => done(e.data); worker.onerror = e => done({ ok: false, message: e.message }); worker.postMessage(msg) }
+    if (!worker) { try { worker = new Worker('worker.js') } catch (e) { worker = null; L('背景計算開不起來，改在畫面裡算：' + e, 'warn') } }
+    const t0 = Date.now(); L(`▶ ${msg.job === 'compare' ? '比較全部板材' : '排版'}開始`);
+    $('#go').disabled = $('#cmp').disabled = true; busy(msg.job === 'compare' ? '比較板材中…' : '排版中…');
+    const done = jobDone = r => { jobDone = null; busy(); $('#go').disabled = $('#cmp').disabled = false; L(r.ok ? `■ 完成（${((Date.now() - t0) / 1000).toFixed(1)} 秒）` : `■ 失敗：${r.message}`, r.ok ? '' : (r.stopped ? 'warn' : 'err')); ok(r) };
+    if (worker) { worker.onmessage = e => { if (e.data.log) { L(e.data.log); busyMsg = e.data.log.trim().slice(0, 60); return } done(e.data) }; worker.onerror = e => done({ ok: false, message: e.message }); worker.postMessage(msg) }
     else setTimeout(() => { try { done(msg.job === 'compare' ? { ok: true, compare: Nest.compare(msg.parts, msg.sheets, msg.opt) } : { ok: true, result: Nest.nest(msg.parts, msg.sheet, msg.opt) }) } catch (e) { done({ ok: false, message: String(e) }) } }, 30);
   });
 }
@@ -145,14 +165,20 @@ $('#go').onclick = async () => {
   const parts = jobParts(); if (!parts.length) return alert('先拖零件進來（要勾「使用」）');
   if (S.mode === 'qty' && !parts.some(p => p.qty > 0)) return alert('數量都是 0');
   const sheet = S.sheets[S.cur]; const r = await run({ job: 'nest', parts, sheet, opt: jobOpt() });
-  if (!r.ok) return alert('排版失敗：' + r.message);
-  S.result = { r: r.result, sheet, parts }; S.compare = null; drawOut();
+  if (!r.ok) return r.stopped || alert('排版失敗：' + r.message);
+  S.result = { r: r.result, sheet, parts }; if (!S.keepCmp) S.compare = null; S.keepCmp = false; drawOut();
 };
 $('#cmp').onclick = async () => {
   const parts = jobParts(); if (!parts.length) return alert('先拖零件進來');
-  const r = await run({ job: 'compare', parts, sheets: S.sheets, opt: jobOpt() });
-  if (!r.ok) return alert('比較失敗：' + r.message);
-  S.compare = r.compare; drawOut();
+  let opt = jobOpt(), ps = parts;
+  if (S.mode === 'qty') {          // 比較板材＝一片最多放幾個（幾套）：指定數量的比例當一套，塞滿整片
+    ps = parts.filter(p => p.qty > 0).map(p => Object.assign({}, p, { ratio: p.qty, qty: 0 }));
+    if (!ps.length) return alert('數量都是 0');
+    opt = Object.assign({}, opt, { mode: 'ratio', fillRest: false });
+  }
+  const r = await run({ job: 'compare', parts: ps, sheets: S.sheets, opt });
+  if (!r.ok) return r.stopped || alert('比較失敗：' + r.message);
+  S.compare = r.compare; S.cmpSets = opt.mode === 'ratio' && ps.length > 1; S.cmpRatio = opt.mode === 'ratio'; drawOut();
 };
 
 /* ------------------------------------------------------------ 結果 */
@@ -163,11 +189,30 @@ function placed(pl) {
 }
 function drawOut() {
   const o = $('#out'); o.hidden = false; let h = '';
+  const focusNeed = document.activeElement && document.activeElement.id === 'need';
   if (S.compare) {
     h += `<h2>⚖ 哪一種板材排最多</h2><table><tr><th>板材</th><th class="n">${S.mode === 'ratio' ? '套數／' : ''}個數</th><th class="n">外圍也能用的話</th><th class="n">利用率</th></tr>
      ${S.compare.map(c => `<tr class="click" data-sn="${esc(c.sheet.name)}"><td>${esc(c.sheet.name)}　<span class="mut">${c.sheet.L}×${c.sheet.W}${c.sheet.border ? `，外圍 ${c.sheet.border}` : ''}</span></td>
      <td class="n"><b>${S.mode === 'ratio' ? c.sets + ' 套／' : ''}${c.count}</b></td><td class="n">${c.sheet.border ? `${c.ifBorder}（${c.extra > 0 ? '+' + c.extra : '一樣'}）` : '—'}</td><td class="n">${c.util}%</td></tr>`).join('')}</table>
      <p class="mut" style="font-size:12.5px">點一列 → 用那種板材排、看圖。</p>`;
+    const unit = S.cmpSets ? '套' : '個';
+    const opts = S.compare.map(c => ({ name: c.sheet.name, cap: S.cmpRatio ? c.sets : c.count, area: c.sheet.L * c.sheet.W, sheet: c.sheet }));
+    h += `<h2 style="margin-top:14px">🧾 訂單怎麼下板最省料</h2>
+     <div class="row"><label class="f">要做幾${unit}<input id="need" style="width:100px" value="${esc(S.need || '')}" placeholder="例如 1000"></label>
+     <span class="mut" style="font-size:12.5px;margin-top:14px">可以混用不同板材；照「買的板材總面積」最少排</span></div>`;
+    const need = num(S.need);
+    if (need > 0) {
+      const plans = Nest.planOrder(opts, need, 8);
+      if (!plans.length) h += '<div class="msg w">每種板材都放不下，先調整零件或板材。</div>';
+      else {
+        const best = plans[0].area;
+        h += `<table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th><th class="n">板材面積</th><th class="n">比最省多用</th></tr>
+         ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(u => `${esc(u.name)} <b>×${u.k}</b> <span class="mut">（一片 ${u.cap}）</span>`).join('<br>')}</td>
+          <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td><td class="n">${(p.area / 1e6).toFixed(3)} m²</td>
+          <td class="n">${i === 0 ? '—' : '+' + Math.round((p.area / best - 1) * 1000) / 10 + '%'}</td></tr>`).join('')}</table>
+         <p class="mut" style="font-size:12.5px">⭐ 最省料。「多出」＝最後一片排滿會多做幾${unit}（不想多做可以不排滿）。</p>`;
+      }
+    }
   }
   if (S.result) {
     const { r, sheet } = S.result; const use = S.parts.filter(p => p.use);
@@ -180,7 +225,12 @@ function drawOut() {
      <div class="row" style="margin-top:10px"><button id="exDxf">⬇ 匯出 DXF（給 CAM）</button><button id="exSvg">⬇ 匯出圖（SVG）</button><button id="exTxt">⬇ 報告</button></div>`;
   }
   o.innerHTML = h;
-  $$('tr[data-sn]', o).forEach(tr => tr.onclick = () => { S.cur = S.sheets.findIndex(s => s.name === tr.dataset.sn); save(); drawSheets(); $('#go').click() });
+  $$('tr[data-sn]', o).forEach(tr => tr.onclick = () => { S.cur = S.sheets.findIndex(s => s.name === tr.dataset.sn); save(); drawSheets(); S.keepCmp = true; $('#go').click() });
+  const ni = $('#need', o);
+  if (ni) {
+    ni.oninput = () => { S.need = ni.value; LS.set('need', S.need); const pos = ni.selectionStart; drawOut(); const n2 = $('#need'); n2.focus(); try { n2.setSelectionRange(pos, pos) } catch (e) { } };
+    if (focusNeed) ni.focus();
+  }
   if ($('#exDxf')) { $('#exDxf').onclick = () => dl(layoutDxf(), `${fname()}.dxf`, 'application/dxf'); $('#exSvg').onclick = () => dl($('#prev').innerHTML, `${fname()}.svg`, 'image/svg+xml'); $('#exTxt').onclick = () => dl(report(), `${fname()}.txt`, 'text/plain') }
 }
 function svgLayout(r, sheet, use) {

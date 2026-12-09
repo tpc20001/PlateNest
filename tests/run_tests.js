@@ -52,5 +52,8 @@ const dx2 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1
 ok('Logo 圖層勾回來 → 多 5 個小圖形', dx2.parts[0].loops.length === 9, dx2.parts[0].loops.length);
 const dx3 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1'), 'PART-A', { layers: { LOGO: true }, minFeature: 2 });
 ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 && dx3.parts[0].small === 5, dx3.parts[0].small);
+const plan = N.planOrder([{ name: '大', cap: 800, area: 720000 }, { name: '中', cap: 334, area: 300000 }, { name: '小', cap: 120, area: 120000 }], 1000);
+ok('訂單 1000 個：最省是 中×3（多 2 個）', plan[0].use.length === 1 && plan[0].use[0].name === '中' && plan[0].use[0].k === 3 && plan[0].extra === 2, plan[0].use.map(u => u.name + '×' + u.k).join('+'));
+ok('訂單：大×2（浪費 600）排在後面', plan.findIndex(p => p.use.length === 1 && p.use[0].name === '大') > 0);
 fs.writeFileSync(require('path').join(require('os').tmpdir(), 'nest_demo.json'), JSON.stringify({ L: Lsh, res: N.nest([PL], sheet, { spacing: 3, mode: 'fill' }), bm: P.outer, bmres: N.nest([P], { L: 300, W: 80, border: 3 }, { spacing: 3, mode: 'fill' }) }));
 console.log(fail ? `\n${fail} FAIL` : '\nALL PASS'); process.exit(fail ? 1 : 0);

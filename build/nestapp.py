@@ -21,6 +21,8 @@ DATA = Path(os.environ.get('APPDATA') or Path.home() / '.config') / 'PlateNest'
 DATA.mkdir(parents=True, exist_ok=True)
 SETTINGS = DATA / 'settings.json'
 LOG = DATA / 'platenest.log'
+LOGDIR = DATA / 'LOG'
+LOGDIR.mkdir(exist_ok=True)
 last = [time.time()]
 clients = {}          # ip → 最後一次 ping 時間
 lock = threading.Lock()
@@ -321,6 +323,13 @@ class H(SimpleHTTPRequestHandler):
         if p == '/api/settings':
             d = load_settings(); d.pop('_sys', None); return self.js(d)
         if p == '/api/update': return self.js(upd)
+        if p == '/api/log/export':                 # 最近 7 天的 LOG＋程式 LOG → 一個文字檔
+            parts = []
+            for f in sorted(LOGDIR.glob('*.log'))[-7:]: parts.append(f'===== {f.name} =====\r\n' + f.read_text(encoding='utf-8', errors='replace'))
+            try: parts.append('===== platenest.log（程式）=====\r\n' + ''.join(LOG.read_text(encoding='utf-8', errors='replace').splitlines(True)[-400:]))
+            except Exception: pass
+            b = '\r\n'.join(parts).encode('utf-8')
+            self.send_response(200); self.send_header('Content-Type', 'text/plain; charset=utf-8'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b); return
         return super().do_GET()
 
     def do_POST(self):
@@ -342,6 +351,13 @@ class H(SimpleHTTPRequestHandler):
                     for k in ('ghToken', 'allowLan'):
                         if k in b: s[k] = b[k]
                 save_settings(d)
+            return self.js({'ok': True})
+        if p == '/api/log':
+            who = 'PC' if self.is_local() else '手機 ' + self.who()
+            try:
+                with lock, open(LOGDIR / time.strftime('%Y-%m-%d.log'), 'a', encoding='utf-8') as f:
+                    for ln in (b.get('lines') or [])[:500]: f.write(f'[{who}] {str(ln)[:2000]}\n')
+            except Exception as e: log('log write fail', e)
             return self.js({'ok': True})
         if p == '/api/update/check':
             return self.js(check_update())

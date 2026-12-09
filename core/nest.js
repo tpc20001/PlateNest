@@ -190,18 +190,24 @@
    *   placement：零件先轉 angle（擺正）再轉 rot，轉完之後外框左下角放在 (x, y)
    */
   function nest(parts, sheet, opt) {
-    opt = opt || {}; const t0 = Date.now();
+    opt = opt || {}; const t0 = Date.now(); const log = opt.log || (() => { });
     const res = opt.res || 0.25, sp = opt.spacing == null ? 3 : opt.spacing;
+    log(`排版開始：板材 ${sheet.name || ''} ${sheet.L}×${sheet.W}（外圍 ${sheet.border || 0}）、間距 ${sp}、格子 ${res} mm、算法 ${opt.mode || 'qty'}、互扣 ${opt.pairs !== false}`);
+    for (const p of parts) { const [x0, y0, x1, y1] = bboxOf(p.outer); log(`  零件 ${p.name || p.id}：外框 ${p.outer.length} 點、${(x1 - x0).toFixed(1)}×${(y1 - y0).toFixed(1)} mm、數量 ${p.qty || 0}／比例 ${p.ratio || 0}／至少 ${p.min || 0}、${p.allowRotate === false ? '不可旋轉' : '可旋轉'}`) }
     const R = sp / 2;
     const edge = Math.max(0, (sheet.border || 0) + (opt.edge || 0));
     const edgeCells = Math.max(0, Math.ceil((edge - R) / res));
     let best = null;
     for (const usePairs of (opt.pairs === false ? [false] : [false, true])) {
       for (const tr of (opt.transpose === false ? [false] : [false, true])) {
+        const name = (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : ''); let t1 = Date.now();
+        log(`  試「${name}」：準備零件形狀…`);
         const units = buildUnits(parts, R, res, tr ? 90 : 0, usePairs);
-        if (usePairs && units.every(u => !u.pair)) continue;
-        const sh = tr ? { L: sheet.W, W: sheet.L } : sheet;
+        log(`    形狀好了（${Date.now() - t1} ms）${usePairs ? '，互扣：' + units.map(u => u.pair ? '有' : '沒有').join('、') : ''}`);
+        if (usePairs && units.every(u => !u.pair)) { log('    沒有比較省的互扣，跳過'); continue }
+        const sh = tr ? { L: sheet.W, W: sheet.L } : sheet; t1 = Date.now();
         const r = runOnce(parts, units, sh, res, edgeCells, opt);
+        log(`    放了 ${r.total} 個${opt.mode === 'ratio' ? '（' + r.sets + ' 套）' : ''}（${Date.now() - t1} ms）`);
         if (tr) r.placements = r.placements.map(pl => untranspose(pl, parts, sheet));
         r.strategy = (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : '');
         if (!best || score(r, opt) > score(best, opt)) best = r;
@@ -210,6 +216,7 @@
     const A = parts.reduce((a, p) => a + Math.abs(area2(p.outer)) * (best.counts[p.id] || 0), 0);
     best.util = Math.round(1000 * A / (sheet.L * sheet.W)) / 10;
     best.time_ms = Date.now() - t0; best.res = res;
+    log(`排版完成：用「${best.strategy}」放 ${best.total} 個、利用率 ${best.util}%、共 ${best.time_ms} ms`);
     return best;
   }
   function score(r, opt) { return (opt.mode === 'ratio' ? r.sets * 1e6 : 0) + r.total * 1e3 - r.spread * 1e-3 }
@@ -274,11 +281,47 @@
 
   /** 比較好幾種板材：每種算「外圍不能用」和「外圍也能用」兩種，看哪一種排最多 */
   function compare(parts, sheets, opt) {
-    return sheets.map(sh => {
+    const log = opt.log || (() => { });
+    return sheets.map((sh, i) => {
+      log(`── 比較板材 ${i + 1}／${sheets.length}：${sh.name}`);
       const a = nest(parts, sh, opt);
       const b = sh.border ? nest(parts, Object.assign({}, sh, { border: 0 }), opt) : a;
       return { sheet: sh, count: a.total, sets: a.sets, util: a.util, ifBorder: b.total, extra: b.total - a.total, perArea: a.total / (sh.L * sh.W) * 1e4, result: a };
     }).sort((p, q) => q.count - p.count || q.perArea - p.perArea);
+  }
+
+  /** 訂單怎麼下板最省料：need＝要做幾個（或幾套）；opts＝[{name, cap（一片放幾個）, area（一片面積）}]。
+   *  每種板材幾片（最多混 3 種），加起來 ≥ need；照「買的板材總面積」最少排，再看多出幾個、片數。回傳前 n 個方案 */
+  function planOrder(opts, need, n) {
+    need = Math.max(1, Math.floor(need)); n = n || 8;
+    const T = opts.map((o, i) => Object.assign({ i }, o)).filter(o => o.cap > 0);
+    if (!T.length) return [];
+    const plans = new Map();
+    const add = cnt => {
+      const key = cnt.join(','); if (plans.has(key)) return;
+      let cap = 0, area = 0, sheets = 0;
+      cnt.forEach((k, j) => { cap += k * T[j].cap; area += k * T[j].area; sheets += k });
+      if (cap < need || !sheets) return;
+      plans.set(key, { use: cnt.map((k, j) => ({ name: T[j].name, i: T[j].i, k, cap: T[j].cap })).filter(x => x.k), cap, extra: cap - need, area, sheets, eff: Math.round(need / cap * 1000) / 10 });
+    };
+    const max = T.map(t => Math.ceil(need / t.cap));
+    const z = () => T.map(() => 0);
+    for (let a = 0; a < T.length; a++) {
+      const c = z(); c[a] = max[a]; add(c);
+      for (let b = a + 1; b < T.length; b++) for (let ka = 0; ka <= max[a]; ka++) {
+        const rest = need - ka * T[a].cap; const c2 = z(); c2[a] = ka; c2[b] = Math.max(0, Math.ceil(rest / T[b].cap)); add(c2);
+        for (let d = b + 1; d < T.length; d++) for (let kb = 1; kb <= max[b] && ka * T[a].cap + kb * T[b].cap < need; kb++) {
+          const c3 = z(); c3[a] = ka; c3[b] = kb; c3[d] = Math.ceil((need - ka * T[a].cap - kb * T[b].cap) / T[d].cap); add(c3);
+        }
+      }
+    }
+    const all = [...plans.values()].sort((p, q) => p.area - q.area || p.sheets - q.sheets || p.use.length - q.use.length || p.extra - q.extra);
+    const out = all.slice(0, n);
+    for (const t of T) {                       // 每種板材「只用這一種」的方案也列出來比較
+      const one = all.find(p => p.use.length === 1 && p.use[0].i === t.i);
+      if (one && !out.includes(one)) out.push(one);
+    }
+    return out;
   }
 
   /** 檢查：轉好、放好之後，任兩個零件的外框距離 ≥ 間距（回傳最小距離） */
@@ -300,6 +343,6 @@
     return { minDist: minD, overlap, shapes };
   }
 
-  const api = { nest, compare, verify, autoSquare, rasterize, rotPts, bboxOf };
+  const api = { nest, compare, planOrder, verify, autoSquare, rasterize, rotPts, bboxOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Nest = api;
 })(this);

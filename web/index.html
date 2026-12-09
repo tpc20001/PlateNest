@@ -62,7 +62,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
    <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
     <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
     <label class="f">零件間距<input id="sp" style="width:70px"></label>
-    <label class="f">精度<select id="res"><option value="0.5">快（0.5）</option><option value="0.25">細（0.25）</option></select></label>
+    <label class="f" title="排版時把零件畫在方格紙上算。格子越小越準（可以排得更緊），但越慢">精度（排版格子大小）<select id="res"><option value="0.5">快：格子 0.5 mm</option><option value="0.25">準：格子 0.25 mm（慢約 4 倍）</option></select></label>
     <label class="row" style="margin-top:14px"><input type="checkbox" id="pairs">試互扣（兩個一組）</label></div>
    <div class="mut" style="font-size:12px;margin-top:4px" id="spHint"></div>
    <div class="row" style="margin-top:10px"><button class="acc" id="go">▶ 排版</button><button id="cmp">⚖ 比較全部板材</button></div>
@@ -70,6 +70,6 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
   <div class="card" id="out" hidden></div>
  </div>
 </div>
-<script src="sync.js"></script><script src="core/step2d.js"></script><script src="core/dxf2d.js"></script><script src="core/nest.js"></script><script src="app.js"></script><script src="remote.js"></script>
+<script src="log.js"></script><script src="sync.js"></script><script src="core/step2d.js"></script><script src="core/dxf2d.js"></script><script src="core/nest.js"></script><script src="app.js"></script><script src="remote.js"></script>
 </body>
 </html>

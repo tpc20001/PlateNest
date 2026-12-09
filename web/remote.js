@@ -13,7 +13,7 @@
 
   const hdr = document.querySelector('header');
   const bar = document.createElement('span'); bar.style.cssText = 'margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap';
-  bar.innerHTML = '<button class="sm acc" id="rmInst" hidden>📲 安裝 App</button><span id="rmLink" class="pill"></span><button class="sm" id="rmUpd" hidden></button><button class="sm" id="rmOpen">⚙ 連線／更新</button>';
+  bar.innerHTML = '<button class="sm" id="rmLog" title="下載 LOG（.txt），有問題傳給 Claude">📜 LOG</button><button class="sm acc" id="rmInst" hidden>📲 安裝 App</button><span id="rmLink" class="pill"></span><button class="sm" id="rmUpd" hidden></button><button class="sm" id="rmOpen">⚙ 連線／更新</button>';
   hdr.appendChild(bar);
   const banner = document.createElement('div'); banner.className = 'msg w'; banner.style.cssText = 'margin:8px 14px 0;display:none'; hdr.after(banner);
   const dlg = document.createElement('div');
@@ -24,6 +24,7 @@
   $('#rmClose').onclick = () => dlg.style.display = 'none';
   dlg.onclick = e => { if (e.target === dlg) dlg.style.display = 'none' };
   $('#rmUpd').onclick = () => doApply();
+  $('#rmLog').onclick = () => window.LOGX && LOGX.download('PlateNest', (info && info.version) || '');
   $('#rmInst').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; draw() };
 
   function urls() {
@@ -37,6 +38,7 @@
   }
   function draw() {
     if (!info) return;
+    const fa = document.activeElement; if (fa && fa.tagName === 'INPUT' && dlg.contains(fa)) return;   // 正在打字：先不要重畫（不然打的字會被清掉）
     const s = info.sys || {}, loc = info.local;
     const link = $('#rmLink');
     link.textContent = loc ? (info.remote ? `📱 ${Math.max(0, info.clients.filter(ip => !ip.startsWith('127.') && ip !== '::1').length)} 台手機連線中` : '') : '📱 已連到電腦';
