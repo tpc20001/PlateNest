@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.10.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.11.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -142,6 +142,10 @@
 - 用 `/api/store/history`（熱更新就能上，不用換外殼）。
 - 實作：`partMin()`（周長×刀數÷進給＋圖形數×刀數×下刀秒）、`unitMin()`（一套／一個）、`exportDlg(cands)`、`priceModel()`（每分鐘價錢＝(實際報價−[含板材時的板材費])÷估分鐘，取 20%／50%／80% 分位數，≥3 筆才估）、`drawHistory()`。
 - 設定 `S.mach`：feed、step、plunge、setup、thick、inclMat（廠商報價含不含板材費，預設不含）。**還沒問使用者廠商報價含不含板材費。**
+
+## 3b-10. V0.0.11
+- 板材框 `#sheetsBox`：預設 5 列高、可以拉（`resize:vertical`，存 `sheetsH`）、可以鎖（`sheetsLock`）；`sheetOrder()` 勾的在上；`reorderSheets()` 1 秒後 FLIP 動畫，捲動位置不動（使用者：挑的時候畫面不能跑掉）。
+- V0.0.10 起是熱更新（shell 2）。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.10';
+const VERSION = '0.0.11';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -144,19 +144,40 @@ $$('#mode button').forEach(b => b.onclick = () => { S.mode = b.dataset.m; save()
 $('#advBtn').onclick = () => { $('#adv').hidden = !$('#adv').hidden; drawParts() };
 
 /* ------------------------------------------------------------ 板材 */
-let sheetEdit = false; const sheetSel = new Set();
+let sheetEdit = false; const sheetSel = new Set(); let reorderT = 0;
+/** 第一頁的板材順序：有勾「比較」的在上面，沒勾的在下面（各自照原本順序）；設定裡不顯示的不列 */
+const sheetOrder = () => { const v = S.sheets.map((s, i) => i).filter(i => !S.sheets[i].hide); return [...v.filter(i => S.sheets[i].on !== false), ...v.filter(i => S.sheets[i].on === false)] };
+/** 勾了／取消 1 秒後重新排：那一列滑上去（或下去），其他列跟著移；捲動的位置不動 */
+function reorderSheets() {
+  const box = $('#sheetsBox'), st = box.scrollTop, py = scrollY, before = {};
+  $$('#sheets tr[data-row]').forEach(tr => before[tr.dataset.row] = tr.getBoundingClientRect().top);
+  drawSheets(); box.scrollTop = st; scrollTo(scrollX, py);
+  $$('#sheets tr[data-row]').forEach(tr => {
+    const d = before[tr.dataset.row] - tr.getBoundingClientRect().top; if (!d) return;
+    tr.style.transition = 'none'; tr.style.transform = `translateY(${d}px)`; if (Math.abs(d) > 40) tr.classList.add('moving');
+    requestAnimationFrame(() => requestAnimationFrame(() => { tr.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; tr.style.transform = ''; setTimeout(() => tr.classList.remove('moving'), 480) }));
+  });
+}
+/** 板材框：預設顯示 5 種的高度；可以拉長／縮短（記住），也可以鎖住 */
+function sizeSheetsBox() {
+  const box = $('#sheetsBox'), rows = $$('#sheets tr'); if (!rows.length) return;
+  const locked = LS.get('sheetsLock', false); box.classList.toggle('locked', locked);
+  $('#sbLock').textContent = locked ? '🔒 已鎖住' : '🔓 鎖住高度'; $('#sbHint').style.visibility = locked ? 'hidden' : '';
+  const h5 = rows.slice(0, 6).reduce((a, r) => a + r.getBoundingClientRect().height, 0) + 2, saved = LS.get('sheetsH', 0);
+  box.style.height = (saved || Math.min(h5, $('#sheets').getBoundingClientRect().height + 2)) + 'px';
+}
 function drawSheets() {
   const ed = sheetEdit;
   $('#sheetEditBar').innerHTML = ed ? `<span class="mut">勾要處理的板材：</span><button class="sm" id="seAll">全選</button><button class="sm" id="seDup" ${sheetSel.size ? '' : 'disabled'}>📄 複製（${sheetSel.size}）</button><button class="sm danger" id="seDel" ${sheetSel.size ? '' : 'disabled'}>🗑 刪除（${sheetSel.size}）</button><button class="sm acc" id="seDone">完成</button>` : '<button class="sm ghost" id="seEdit">✏️ 編輯</button>';
-  $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th title="勾的才會拿來比較">比較</th><th title="▶ 排版用這一種">排版</th><th>名稱</th><th>長 X</th><th>寬 Y</th><th title="最外圍不能用的寬度">外圍</th><th title="還有幾片；空白＝不限（可以叫貨）">庫存</th></tr>` + S.sheets.map((s, i) => s.hide ? '' : `<tr class="${i === S.cur ? 'pick' : ''}">
+  $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th title="勾的才會拿來比較">比較</th><th title="▶ 排版用這一種">排版</th><th>名稱</th><th>長 X</th><th>寬 Y</th><th title="最外圍不能用的寬度">外圍</th><th title="還有幾片；空白＝不限（可以叫貨）">庫存</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
    ${ed ? `<td><input type="checkbox" data-sel="${i}" ${sheetSel.has(i) ? 'checked' : ''} style="accent-color:var(--bad)"></td>` : ''}<td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td><td><input type="radio" name="cur" data-i="${i}" ${i === S.cur ? 'checked' : ''}></td>
    <td><input data-s="name" data-i="${i}" value="${esc(s.name)}" style="width:120px"></td>
    <td><input data-s="L" data-i="${i}" value="${s.L}" style="width:58px"></td><td><input data-s="W" data-i="${i}" value="${s.W}" style="width:58px"></td>
    <td><input data-s="border" data-i="${i}" value="${s.border}" style="width:44px"></td>
    <td><input data-s="stock" data-i="${i}" data-spin="1" data-min="0" value="${esc(s.stock)}" placeholder="不限" style="width:52px"></td>
-   </tr>`).join('');
+   </tr>` }).join('');
   $$('#sheets input[type=radio]').forEach(e => e.onchange = () => { S.cur = +e.dataset.i; save(); drawSheets() });
-  $$('#sheets input[data-on]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.on].on = e.checked; save() });
+  $$('#sheets input[data-on]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.on].on = e.checked; save(); clearTimeout(reorderT); reorderT = setTimeout(reorderSheets, 1000) });
   $$('#sheets input[data-s]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.s;
     s[k] = k === 'name' ? e.value : (k === 'price' || k === 'stock') ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; save() });
   $$('#sheets input[data-sel]').forEach(e => e.onchange = () => { e.checked ? sheetSel.add(+e.dataset.sel) : sheetSel.delete(+e.dataset.sel); drawSheets() });
@@ -175,7 +196,11 @@ function drawSheets() {
     };
   } else $('#seEdit').onclick = () => { sheetEdit = true; drawSheets() };
   spinify($('#sheets'));
+  if (!sizeSheetsBox.done) { sizeSheetsBox.done = true; requestAnimationFrame(sizeSheetsBox) }
 }
+$('#sbLock').onclick = () => { LS.set('sheetsLock', !LS.get('sheetsLock', false)); sizeSheetsBox() };
+try { let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const box = $('#sheetsBox'); if (box.dataset.user) LS.set('sheetsH', Math.round(box.getBoundingClientRect().height)) }, 300) }).observe($('#sheetsBox')) } catch (e) { }
+$('#sheetsBox').addEventListener('pointerdown', e => { const b = e.currentTarget.getBoundingClientRect(); if (e.clientX > b.right - 18 && e.clientY > b.bottom - 18) e.currentTarget.dataset.user = 1 });
 $('#addSheet').onclick = () => { S.sheets.push({ name: '新板材', L: 300, W: 200, border: 0, on: true, price: '', stock: '' }); save(); drawSheets() };
 $('#tool').value = S.tool; $('#sp').value = S.sp; $('#res').value = String(S.res); $('#pairs').checked = S.pairs; $('#neat').checked = S.neat; $('#neat').onchange = e => { S.neat = e.target.checked; save() };
 const spHint = () => { const t = num($('#tool').value), s = num($('#sp').value); $('#spHint').textContent = s < t + 0.3 ? `⚠ 間距 ${s} 比刀具 ${t} 加 0.3 還小，相鄰的零件刀路會互相切到` : `零件邊到邊至少 ${s} mm（刀 ${t} 走中間，兩邊各留 ${((s - t) / 2).toFixed(2)}）` };

@@ -45,6 +45,8 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px
 td.n,th.n{text-align:center;font-variant-numeric:tabular-nums}
 #out table{border:1px solid var(--bd)}#out th,#out td{border-left:1px solid var(--bd)}#out th:first-child,#out td:first-child{border-left:0}
 #advBtn.on{border-color:var(--cy);color:#fff}
+#sheetsBox.locked{resize:none}#sheets th{position:sticky;top:0;z-index:3}#sheets tr{will-change:transform}
+#sheets tr.moving{position:relative;z-index:2;box-shadow:0 4px 14px #0008}
 tr.ban td{opacity:.45;text-decoration:line-through}
 .sug{background:#2f9bff10;border:1px solid #2f9bff44;border-radius:10px;padding:8px 10px;margin-top:8px}.sug li{margin:3px 0}tr.pick{background:#263342}tr.click{cursor:pointer}tr.click:hover{background:#1b2330}
 #prev svg{width:100%;height:auto;background:#0b0f14;border-radius:10px;display:block}
@@ -79,7 +81,8 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
  </div>
  <div class="col">
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📐 板材</h2><div class="row" id="sheetEditBar" style="gap:6px"></div></div><div style="height:8px"></div>
-   <div style="overflow-x:auto"><table id="sheets"></table></div>
+   <div id="sheetsBox" style="overflow:auto;resize:vertical;border-radius:8px"><table id="sheets"></table></div>
+   <div class="row" style="justify-content:flex-end;margin-top:2px;gap:6px"><span class="mut" style="font-size:11.5px" id="sbHint">拖右下角可以拉長／縮短</span><button class="sm ghost" id="sbLock" title="鎖住高度"></button></div>
    <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
     <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
     <label class="f">零件間距<input id="sp" style="width:70px"></label>
