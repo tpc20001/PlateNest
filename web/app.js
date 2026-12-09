@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.21';
+const VERSION = '0.0.22';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -158,13 +158,12 @@ function reorderSheets() {
     requestAnimationFrame(() => requestAnimationFrame(() => { tr.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; tr.style.transform = ''; setTimeout(() => tr.classList.remove('moving'), 480) }));
   });
 }
-/** 板材框：預設顯示 5 種的高度；可以拉長／縮短（記住），也可以鎖住 */
+/** 板材框：預設顯示 5 種的高度；下緣拉桿可以拉長／縮短（最少 3 種，記住） */
+function sheetsRowsH(n) { const rows = $$('#sheets tr'); return rows.slice(0, n + 1).reduce((a, r) => a + r.getBoundingClientRect().height, 0) + 2 }
 function sizeSheetsBox() {
   const box = $('#sheetsBox'), rows = $$('#sheets tr'); if (!rows.length) return;
-  const locked = LS.get('sheetsLock', false); box.classList.toggle('locked', locked);
-  $('#sbLock').textContent = locked ? '🔒 已鎖住' : '🔓 鎖住高度'; $('#sbHint').style.visibility = locked ? 'hidden' : '';
-  const h5 = rows.slice(0, 6).reduce((a, r) => a + r.getBoundingClientRect().height, 0) + 2, saved = LS.get('sheetsH', 0);
-  box.style.height = (saved || Math.min(h5, $('#sheets').getBoundingClientRect().height + 2)) + 'px';
+  const full = $('#sheets').getBoundingClientRect().height + 2, saved = LS.get('sheetsH', 0);
+  box.style.height = Math.min(full, Math.max(sheetsRowsH(3), saved || sheetsRowsH(5))) + 'px';
 }
 function drawSheets() {
   const ed = sheetEdit;
@@ -197,9 +196,24 @@ function drawSheets() {
   spinify($('#sheets'));
   if (!sizeSheetsBox.done) { sizeSheetsBox.done = true; requestAnimationFrame(sizeSheetsBox) }
 }
-$('#sbLock').onclick = () => { LS.set('sheetsLock', !LS.get('sheetsLock', false)); sizeSheetsBox() };
-try { let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { const box = $('#sheetsBox'); if (box.dataset.user) LS.set('sheetsH', Math.round(box.getBoundingClientRect().height)) }, 300) }).observe($('#sheetsBox')) } catch (e) { }
-$('#sheetsBox').addEventListener('pointerdown', e => { const b = e.currentTarget.getBoundingClientRect(); if (e.clientX > b.right - 18 && e.clientY > b.bottom - 18) e.currentTarget.dataset.user = 1 });
+/** 拖曳拉桿（滑鼠、手指都可以）：onMove(dx, dy)，放開時 onEnd() */
+function dragBar(el, onStart, onMove, onEnd) {
+  el.onpointerdown = e => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); const x0 = e.clientX, y0 = e.clientY; onStart();
+    el.onpointermove = m => onMove(m.clientX - x0, m.clientY - y0);
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = el.onpointerup = el.onpointercancel = null; el.classList.remove('on'); onEnd() } };
+}
+{ // 板材表下緣的拉桿：最少 3 種、最多全部
+  const box = $('#sheetsBox'); let h0 = 0;
+  dragBar($('#sbGrip'), () => { h0 = box.getBoundingClientRect().height }, (dx, dy) => { const full = $('#sheets').getBoundingClientRect().height + 2; box.style.height = Math.min(full, Math.max(sheetsRowsH(3), h0 + dy)) + 'px' }, () => LS.set('sheetsH', Math.round(box.getBoundingClientRect().height)));
+  $('#sbGrip').ondblclick = () => { LS.set('sheetsH', 0); sizeSheetsBox() };
+}
+{ // 左右兩欄中間的分界：拖曳調整左邊寬度（記住）
+  const wrap = $('#wrap'), setW = w => { const max = Math.max(300, wrap.clientWidth * 0.7); w = Math.round(Math.min(max, Math.max(260, w))); wrap.style.setProperty('--lw', w + 'px'); return w };
+  const saved = LS.get('leftW', 0); if (saved) setW(saved);
+  let w0 = 0;
+  dragBar($('#split'), () => { w0 = $('#wrap > .col').getBoundingClientRect().width }, dx => setW(w0 + dx), () => LS.set('leftW', Math.round($('#wrap > .col').getBoundingClientRect().width)));
+  $('#split').ondblclick = () => { LS.set('leftW', 0); wrap.style.removeProperty('--lw') };
+}
 $('#addSheet').onclick = () => { S.sheets.push({ name: '新板材', L: 300, W: 200, border: 0, on: true, price: '', stock: '' }); save(); drawSheets() };
 $('#tool').value = S.tool; $('#sp').value = S.sp; 
 const NEAT_TXT = ['塞滿', '整齊', '更整齊', '最整齊'], NEAT_HELP = ['放最多，不管整不整齊', '排成整齊的排（一正一反卡緊、排跟排錯開）', '排跟排上下對齊、不錯開', '全部同一個方向的格子'];

@@ -185,13 +185,16 @@
 - 轉出：exportDlg 確認時 `layoutDxf(lay)`＋`layoutPdf(lay, rec)`（白底 SVG → canvas → JPEG → 自己寫的一頁 PDF，base64）存到 `/api/store/f_<rec.id>`，rec.files；歷史訂單「檔案」欄 ⬇ DXF／⬇ PDF（`histFile`）。轉出後 `#exDone` 顯示「到歷史訂單下載 →」。刪歷史紀錄不會刪 f_ 檔（之後可清）。
 - 設定板材表 ☰ 拖曳（V0.0.15 就有）；第一頁順序＝設定的順序（勾的在上）。
 - 分頁「歷史訂單」改名「📋 訂單」：drawHistory 每筆一張 `.ord` 卡片（左預覽、右資料＋回填）；預覽存在 `/api/store/p_<id>` {layout svg, parts[{name,svg}]}，畫完再非同步補上。轉出視窗備註移到名稱後面。
-- **下一個要做（使用者說好再講）**：左右兩欄中間分界可以拖曳（平板網頁也要）；板材框下緣做手機那種拉桿，最小 3 列、預設 5 列，拿掉「鎖住高度」；右上 ✏️ 編輯保留。調整角度／翻面位置不動。
 
 ## 3b-17. V0.0.18／V0.0.19
 - V0.0.18 做了單價／庫存改了日期自動填今天；使用者馬上說**日期手動就好** → V0.0.19 拿掉（stampDate 刪了）。日期格式 2026/06/01（fmtDate）。
 
 ## 3b-18. V0.0.20
 - remote.js 手機連線區：`.pflow` 小圖（電腦—Tailscale—手機，連上變綠實線）、`.pstat` 狀態、`.psteps` 三步驟（step 1 沒 Tailscale／2 沒開 serve／3 已開），只顯示目前那一步；網址 📋 複製（#rmCopy）。
+
+## 3b-19. V0.0.21／V0.0.22
+- V0.0.21：手機連線拿掉「關閉手機連線」。
+- V0.0.22：`#split`（#wrap 改成 `var(--lw) 14px 1fr`，LS leftW，260～70%，雙擊恢復；手機寬度隱藏）；`#sbGrip` 板材表下緣拉桿（`dragBar()` pointer capture，`sheetsRowsH(n)`，最少 3、預設 5、最多全部，LS sheetsH，雙擊恢復）；拿掉 sheetsLock／sbLock／CSS resize。調整角度／翻面位置使用者說不動。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

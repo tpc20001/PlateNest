@@ -17,7 +17,7 @@ header b{font-size:17px;color:var(--tx2)}header small{color:var(--sub)}
 #tabs button{padding:6px 12px}.page{padding:14px}.page[hidden]{display:none!important}#pgHist,#pgSet{max-width:1200px;margin:0 auto}
 #setSheets input{min-width:0}#setSheets td{vertical-align:top}#setSheets input.dt{display:block;width:88px;margin-top:3px;font-size:11.5px;padding:2px 6px;color:var(--sub);background:transparent;border-color:transparent}#setSheets input.dt:hover,#setSheets input.dt:focus{border-color:var(--bd2)}
 #setSheets td.drag{cursor:grab;color:var(--sub);font-size:18px;user-select:none;touch-action:none;padding-top:10px}#setSheets tr.dragging{opacity:.5}#setSheets tr.dropAbove td{box-shadow:inset 0 3px 0 var(--cy)}#setSheets tr.dropBelow td{box-shadow:inset 0 -3px 0 var(--cy)}
-#wrap{display:grid;grid-template-columns:minmax(360px,460px) 1fr;gap:14px;padding:14px;height:calc(100% - 56px)}
+#wrap{display:grid;grid-template-columns:var(--lw,420px) 14px minmax(0,1fr);gap:0;padding:14px;height:calc(100% - 56px)}
 .col{overflow:auto;padding-bottom:60px;min-width:0}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
 h2{font-size:15px;margin:0 0 8px;color:var(--tx2)}
@@ -46,7 +46,7 @@ button.ghost{background:none;border-color:transparent;color:var(--sub);padding:2
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}th{color:#aeb7c4;background:#191f27}
 td.n,th.n{text-align:center;font-variant-numeric:tabular-nums}
 #out table{border:1px solid var(--bd)}#out th,#out td{border-left:1px solid var(--bd)}#out th:first-child,#out td:first-child{border-left:0}
-#sheetsBox.locked{resize:none}#sheets th{position:sticky;top:0;z-index:3}#sheets tr{will-change:transform}
+#split{cursor:col-resize;touch-action:none;display:flex;align-items:center;justify-content:center}#split::after{content:'';width:4px;height:56px;border-radius:4px;background:var(--bd);transition:background .15s}#split:hover::after,#split.on::after{background:var(--acc)}#sbGrip{height:18px;cursor:row-resize;touch-action:none;display:flex;align-items:center;justify-content:center}#sbGrip::after{content:'';width:56px;height:5px;border-radius:5px;background:var(--bd)}#sbGrip:hover::after,#sbGrip.on::after{background:var(--acc)}#sheets th{position:sticky;top:0;z-index:3}#sheets tr{will-change:transform}
 #sheets tr.moving{position:relative;z-index:2;box-shadow:0 4px 14px #0008}
 .neatLbl{display:flex;justify-content:space-between;font-size:12px;color:var(--sub)}.neatLbl span{cursor:pointer}.neatLbl span.on{color:#fff;font-weight:700}
 tr.ban td{opacity:.45;text-decoration:line-through}
@@ -60,7 +60,7 @@ tr.ban td{opacity:.45;text-decoration:line-through}
 .exBig{margin-top:18px;padding-top:12px;border-top:1px dashed var(--bd);text-align:center}.exBig #exOne{font-size:20px;padding:12px 48px;border-radius:12px;margin-bottom:6px}
 .sopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:6px}.sopt{border:1px solid var(--bd);border-radius:8px;padding:6px 8px;background:var(--panel);font-size:13.5px}.sopt .stt{font-weight:700;margin-bottom:3px}.sics{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0}.sic{display:inline-flex;align-items:center;gap:4px}.sic svg{color:var(--sub);flex:none}
 details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
-@media (max-width:860px){#sheets input:not([type=checkbox]):not([type=radio]){width:52px!important}#sheets td:nth-child(2) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto}.col{overflow:visible;padding-bottom:0}}
+@media (max-width:860px){#sheets input:not([type=checkbox]):not([type=radio]){width:52px!important}#sheets td:nth-child(2) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto;gap:14px}#split{display:none}.col{overflow:visible;padding-bottom:0}}
 </style>
 </head>
 <body>
@@ -80,10 +80,11 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
    <div id="parts"></div>
   </div>
  </div>
+ <div id="split" title="左右拖曳，調整兩邊寬度（點兩下恢復）"></div>
  <div class="col">
   <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📐 板材</h2><div class="row" id="sheetEditBar" style="gap:6px"></div></div><div style="height:8px"></div>
-   <div id="sheetsBox" style="overflow:auto;resize:vertical;border-radius:8px"><table id="sheets"></table></div>
-   <div class="row" style="justify-content:flex-end;margin-top:2px;gap:6px"><span class="mut" style="font-size:11.5px" id="sbHint">拖右下角可以拉長／縮短</span><button class="sm ghost" id="sbLock" title="鎖住高度"></button></div>
+   <div id="sheetsBox" style="overflow:auto;border-radius:8px"><table id="sheets"></table></div>
+   <div id="sbGrip" title="上下拖曳，調整板材表高度（點兩下恢復 5 列）"></div>
    <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
     <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
     <label class="f">零件間距<input id="sp" style="width:70px"></label>
