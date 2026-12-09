@@ -61,15 +61,21 @@
       <div id="rmLog2" style="max-height:220px;overflow:auto;border:1px solid var(--bd2);border-radius:10px;padding:8px 10px;font-size:12.5px;background:var(--input)">${changeLog()}</div>`;
     if (info.remote) {
       const sv = info.serve || {};
-      h += '<h2 style="margin-top:16px">📱 用手機／平板操作</h2><div class="mut" style="font-size:12.5px">打開後，手機上的畫面和電腦一模一樣，可以直接排版；排的結果、設定都存在這台電腦。</div>';
+      const step = !loc ? 3 : !info.tailscale.ok ? 1 : !sv.on ? 2 : 3, ok = !loc || sv.on;
+      const dot = (n, t) => `<span class="pstep ${step > n || ok ? 'done' : step === n ? 'cur' : ''}">${step > n || ok ? '✓' : n} ${t}</span>`;
+      h += `<h2 style="margin-top:16px">📱 用手機／平板操作</h2>
+      <div class="pflow"><div class="pdev">💻<small>這台電腦</small></div><div class="pline ${ok ? 'on' : ''}"><span>🔒 Tailscale（私人連線）</span></div><div class="pdev">📱<small>手機／平板</small></div></div>
+      <div class="mut" style="font-size:12.5px;text-align:center">開了以後，手機上就有一個跟電腦<b>一模一樣</b>的 PlateNest：可以放零件、排版、轉出。<br>東西都存在這台電腦，所以電腦要開著。只有你自己的手機連得到，別人連不到。</div>
+      <div class="pstat ${ok ? 'on' : ''}">${ok ? '🟢 手機可以連了' : '⚪ 手機還不能連'}</div>
+      <div class="psteps">${dot(1, '裝 Tailscale')}${dot(2, '開啟連線')}${dot(3, '手機打開')}</div>`;
       if (!loc) h += '<div class="msg i">✅ 你現在就是用手機／平板連進來的。</div>';
-      else if (!info.tailscale.ok) h += `<div class="msg w"><b>第 1 步：</b>這台電腦和手機都要裝 <b>Tailscale</b>，登入同一個帳號。<br>裝好、登入後按這裡 → <button class="sm" id="rmTs">🔄 重新檢查</button></div>`;
-      else if (!sv.on) {
-        h += `<div class="msg i"><b>第 1 步 ✓</b> Tailscale 已經裝好。<br><b>第 2 步：</b>按這個按鈕，開啟手機連線 → <button class="acc sm" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…' : '📱 開啟手機連線'}</button></div>`;
+      else if (step === 1) h += `<div class="msg w"><b>現在要做：</b>電腦和手機都裝 <b>Tailscale</b>（免費 App），登入<b>同一個帳號</b>。<br>裝好後按 → <button class="sm" id="rmTs">🔄 好了，重新檢查</button></div>`;
+      else if (step === 2) {
+        h += `<div class="msg i"><b>現在要做：</b>按這個按鈕 → <button class="acc sm" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…' : '📱 開啟手機連線'}</button></div>`;
         if (sv.enableUrl) h += `<div class="msg w">第一次要到 Tailscale 網站按一下「開啟」（只要一次）：<br><a href="${esc(sv.enableUrl)}" target="_blank" style="color:var(--cy);word-break:break-all">${esc(sv.enableUrl)}</a><br>開好後回來再按一次「開啟手機連線」。</div>`;
         if (sv.err && !sv.enableUrl) h += `<div class="msg w">⚠ ${esc(sv.err)}</div>`;
       } else {
-        h += `<div class="msg i"><b>✓ 手機連線已經開啟。</b>手機（Tailscale 開著）用 Chrome 打開這個網址：<div style="font:600 16px monospace;margin:6px 0;user-select:all;word-break:break-all">${esc(sv.url)}</div>再按右上「⋮ →<b>安裝應用程式</b>」，以後點手機桌面上的圖示就能用。</div>`;
+        h += `<div class="msg i"><b>手機上這樣做：</b>打開 Tailscale → 用 Chrome 開這個網址：<div class="row" style="margin:6px 0;gap:6px"><span style="font:600 15px monospace;user-select:all;word-break:break-all">${esc(sv.url)}</span><button class="sm" id="rmCopy">📋 複製</button></div>再按右上「⋮ → <b>安裝應用程式</b>」，手機桌面就會多一個 PlateNest 圖示，以後點它就好。</div>`;
         if (loc) h += '<details style="margin-top:4px"><summary>其他</summary><div class="row" style="margin-top:6px"><button class="sm" id="rmSvOff">關閉手機連線</button></div></details>';
       }
     }
@@ -85,6 +91,7 @@
     if ($('#rmSvOn')) $('#rmSvOn').onclick = async () => { serveBusy = true; draw(); try { info.serve = await api('/api/serve', { on: true }) } catch (e) { } serveBusy = false; await refresh() };
     if ($('#rmSvOff')) $('#rmSvOff').onclick = async () => { info.serve = await api('/api/serve', { on: false }); await refresh() };
     if ($('#rmKeep')) $('#rmKeep').onchange = e => api('/api/sys', { keep: e.target.checked }).then(refresh);
+    if ($('#rmCopy')) $('#rmCopy').onclick = () => { const u = (info.serve || {}).url || ''; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => { $('#rmCopy').textContent = '✓ 已複製' }, () => prompt('複製這個網址', u)) };
     if ($('#rmQuit')) $('#rmQuit').onclick = () => { if (confirm('結束 PlateNest？（手機也會斷線）')) api('/api/quit', {}).then(() => { document.body.innerHTML = '<p style="padding:30px">PlateNest 已結束，可以關掉這個視窗。</p>'; try { window.close() } catch (e) { } }) };
   }
   /** 更新：整個畫面變暗，中間「更新中」倒數 3 秒；好了就重新整理，還沒好就「請稍候」 */
