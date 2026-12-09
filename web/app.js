@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.15';
+const VERSION = '0.0.16';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -214,11 +214,17 @@ spHint(); drawSheets(); drawParts();
 
 /* ------------------------------------------------------------ 排版（背景算） */
 let worker = null, busyT = 0, busyStart = 0, busyMsg = '';
-function busy(msg) {                     // 畫面上顯示：現在在做哪一步、做了幾秒
+function busy(msg) {                     // 畫面上顯示：現在在做哪一步、做了幾秒（欄位固定不跳）
   clearInterval(busyT); const b = $('#busy');
   if (!msg) { b.style.display = 'none'; return }
-  busyMsg = msg; busyStart = Date.now(); b.style.display = 'inline';
-  const draw = () => { const sec = Math.round((Date.now() - busyStart) / 1000); b.innerHTML = `⏳ ${esc(busyMsg)} <span class="mut">${sec} 秒</span>${worker && $('#go').disabled ? ' <button class="sm" id="stopJob">⏹ 停止</button>' : ''}`; const st = $('#stopJob'); if (st) st.onclick = stopJob };
+  busyMsg = msg; busyStart = Date.now(); b.style.display = 'inline-flex';
+  b.innerHTML = '<button class="sm" id="stopJob">⏹ 停止</button><span class="bsec"></span><span class="bmsg"></span>';
+  $('#stopJob').onclick = stopJob;
+  const draw = () => {
+    const sec = Math.round((Date.now() - busyStart) / 1000), clean = String(busyMsg).replace(/\s*[（(][^（()）]*\d+(\.\d+)?\s*ms[^（()）]*[)）]/gi, '').replace(/\s*\d+(\.\d+)?\s*ms\b/gi, '');
+    $('.bsec', b).textContent = `⏳ ${sec} 秒`; const m = $('.bmsg', b); m.textContent = clean; m.title = clean;
+    $('#stopJob').style.visibility = worker && $('#go').disabled ? 'visible' : 'hidden';
+  };
   draw(); busyT = setInterval(draw, 1000);
 }
 let jobDone = null;
@@ -311,14 +317,14 @@ function drawOut(keepFocus) {
       const singles = okOn.filter(c => cap(c) > 0).map(c => { const k = Math.ceil(need / cap(c)); return { c, k, extra: k * cap(c) - need } }).sort((a, b) => a.extra - b.extra);
       const b1 = singles[0];
       if (b1 && b1.extra) {
-        if (b1.k > 1) tips.push(`問客戶：<b>下修到 ${(b1.k - 1) * cap(b1.c)} ${u}</b>（${esc(b1.c.sheet.name)} ${b1.k - 1} 片剛好排滿）可以嗎？`);
-        tips.push(`或<b>做到 ${b1.k * cap(b1.c)} ${u}</b>（${esc(b1.c.sheet.name)} ${b1.k} 片排滿，多 ${b1.extra} ${u}當備品）`);
+        if (b1.k > 1) tips.push({ tag: '問客戶能不能下修', use: [{ sh: b1.c.sheet, k: b1.k - 1, per: cap(b1.c) }], txt: `做 <b>${(b1.k - 1) * cap(b1.c)}</b> ${u}，剛好排滿` });
+        tips.push({ tag: '做滿當備品', use: [{ sh: b1.c.sheet, k: b1.k, per: cap(b1.c) }], txt: `做 <b>${b1.k * cap(b1.c)}</b> ${u}，多 ${b1.extra} 當備品` });
       }
       const allPlans = Nest.planOrder(okAll.map(optOf), need, { max: hasMax ? hiN : 0, sort: S.sortBy, n: 12 });
       const best = plans[0], better = allPlans.filter(p => p.use.some(x => okAll[x.i] && okAll[x.i].sheet.on === false) && (!best || p.extra < best.extra || (priced && p.cost != null && p.cost < best.cost))).slice(0, 2);
-      for (const p of better) tips.push(`加上沒勾的板材：${p.use.map(x => `<b>${esc(x.name)}${okAll[x.i].sheet.on === false ? '（沒勾）' : ''} ×${x.k}</b>`).join(' ＋ ')} → 做得出 ${p.cap} ${u}，${p.extra ? '多出 ' + p.extra : '剛好'}`);
+      for (const p of better) tips.push({ tag: '加上沒勾的板材', use: p.use.map(x => ({ sh: okAll[x.i].sheet, k: x.k, per: x.cap })), txt: `做得出 <b>${p.cap}</b> ${u}，${p.extra ? '多出 ' + p.extra : '剛好 👍'}` });
       const offSingles = off.filter(c => cap(c) > 0 && !bannedBy(c.sheet.name).length).map(c => { const k = Math.ceil(need / cap(c)); return { c, k, extra: k * cap(c) - need } }).sort((a, b) => a.extra - b.extra).slice(0, 2);
-      for (const x of offSingles) if (!b1 || x.extra < b1.extra) tips.push(`只用沒勾的「${esc(x.c.sheet.name)}」：一片 ${cap(x.c)} ${u} → ${x.k} 片，${x.extra ? '多出 ' + x.extra : '剛好'}`);
+      for (const x of offSingles) if (!b1 || x.extra < b1.extra) tips.push({ tag: '改用沒勾的板材', use: [{ sh: x.c.sheet, k: x.k, per: cap(x.c) }], txt: `做得出 <b>${x.k * cap(x.c)}</b> ${u}，${x.extra ? '多出 ' + x.extra : '剛好 👍'}` });
       if (tips.length) h += `${sugBox(tips)}`;
     }
     if (off.length) h += `<details style="margin-top:10px"><summary>沒勾的板材（背景也算了，${off.length} 種）</summary><div style="overflow-x:auto"><table style="margin-top:6px">${head()}${off.map(row).join('')}</table></div></details>`;
@@ -368,9 +374,18 @@ function drawOut(keepFocus) {
   if ($('#exDxf')) { $('#exDxf').onclick = () => dl(layoutDxf(), `${fname()}.dxf`, 'application/dxf'); $('#exSvg').onclick = () => dl($('#prev').innerHTML, `${fname()}.svg`, 'image/svg+xml'); $('#exTxt').onclick = () => dl(report(), `${fname()}.txt`, 'text/plain') }
 }
 /** 💬 建議：先顯示最有用的 3 條，其他的點「顯示全部」 */
-function sugBox(tips) {
-  const li = t => `<li>${t}</li>`;
-  return `<div class="sug"><b>💬 可以跟客戶談：</b><ul style="margin:4px 0 0;padding-left:20px">${tips.slice(0, 3).map(li).join('')}</ul>${tips.length > 3 ? `<details><summary>顯示全部（${tips.length} 條）</summary><ul style="margin:4px 0 0;padding-left:20px">${tips.slice(3).map(li).join('')}</ul></details>` : ''}</div>`;
+const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+/** 小小的板材示意圖：照長寬比例畫，旁邊寫 ×片數 */
+function sheetIcon(sh, k, per) {
+  const all = S.sheets.length ? S.sheets : [sh], mL = Math.max(...all.map(s => +s.L || 1)), mW = Math.max(...all.map(s => +s.W || 1));
+  const sc = Math.min(30 / mL, 18 / mW), w = Math.max(6, (+sh.L || 1) * sc), hh = Math.max(4, (+sh.W || 1) * sc);
+  return `<span class="sic" title="${esc(sh.name)} ${sh.L}×${sh.W}"><svg width="${w + 2}" height="${hh + 2}" viewBox="0 0 ${w + 2} ${hh + 2}"><rect x="1" y="1" width="${w}" height="${hh}" rx="1.5" fill="${sh.on === false ? 'none' : 'var(--sel)'}" stroke="currentColor" stroke-width="1" ${sh.on === false ? 'stroke-dasharray="2 1.5"' : ''}/></svg><span>${esc(sh.name)}${sh.on === false ? '<small class="mut">（沒勾）</small>' : ''} <b>×${k}</b>${per ? ` <small class="mut">一片 ${per}</small>` : ''}</span></span>`;
+}
+/** 💬 建議：選擇一、二、三（小圖＋一行字），其他的點「顯示全部」 */
+function sugBox(tips, foot = '') {
+  const card = (t, i) => typeof t === 'string' ? `<div class="sopt"><div class="stt">選擇${CN_NUM[i] || i + 1}</div><div>${t}</div></div>`
+    : `<div class="sopt"><div class="stt">選擇${CN_NUM[i] || i + 1}<span class="mut">・${esc(t.tag)}</span></div><div class="sics">${t.use.map(x => sheetIcon(x.sh, x.k, x.per)).join('<span class="mut">＋</span>')}</div><div>→ ${t.txt}</div></div>`;
+  return `<div class="sug"><b>💬 可以跟客戶談：</b><div class="sopts">${tips.slice(0, 3).map(card).join('')}</div>${tips.length > 3 ? `<details><summary>顯示全部（${tips.length} 個選擇）</summary><div class="sopts">${tips.slice(3).map((t, j) => card(t, j + 3)).join('')}</div></details>` : ''}${foot ? `<div class="mut" style="font-size:12.5px;margin-top:4px">${foot}</div>` : ''}</div>`;
 }
 /** 這種板材被哪些（現在有用的）零件設定成「不用」 */
 function bannedBy(sheetName) { return S.parts.filter(p => p.use && (S.ban[p.name] || []).includes(sheetName)).map(p => p.name) }
@@ -406,11 +421,10 @@ function sheetsNeeded(r, sheet, use) {
       const k = Math.ceil(need / per), made = k * per, extra = made - need;
       h += `<div class="msg i" style="font-size:14px">要做 <b>${need}${hi > need ? '～' + hi : ''}</b> ${u}：一片 ${per} ${u} → <b>要 ${k} 片</b>，做得出 ${made} ${u}${extra ? `，<b>多出 ${extra} ${u}</b>` : '，剛好 👍'}${hi > need && made > hi ? '（超過範圍）' : ''}　<span class="mut">（${stockTxt}${k > stock ? `，<b style="color:var(--bad)">不夠 ${k - stock} 片</b>` : stock === Infinity ? '' : ' ✓'}）</span></div>`;
       const tips = [];
-      if (k > stock) tips.push(`庫存只夠 ${stock} 片 → 先做 ${stock * per} ${u}，差 ${need - stock * per} ${u}要叫貨或換板材（看上面的比較表和搭配）`);
-      if (extra && k > 1) tips.push(`問客戶：<b>下修到 ${(k - 1) * per} ${u}</b>（${k - 1} 片剛好排滿）可以嗎？`);
-      if (extra) tips.push(`或<b>做到 ${made} ${u}</b>（${k} 片都排滿，多的 ${extra} ${u}當備品）`);
-      if (extra) tips.push('或看上面「怎麼下板」：可以混用不同板材，找多出最少的');
-      if (tips.length) h += `${sugBox(tips)}`;
+      if (k > stock) tips.push({ tag: '庫存不夠，先做一部分', use: [{ sh: sheet, k: stock, per }], txt: `先做 <b>${stock * per}</b> ${u}，差 ${need - stock * per} 要叫貨或換板材` });
+      if (extra && k > 1) tips.push({ tag: '問客戶能不能下修', use: [{ sh: sheet, k: k - 1, per }], txt: `做 <b>${(k - 1) * per}</b> ${u}，剛好排滿` });
+      if (extra) tips.push({ tag: '做滿當備品', use: [{ sh: sheet, k, per }], txt: `做 <b>${made}</b> ${u}，多 ${extra} 當備品` });
+      if (tips.length) h += `${sugBox(tips, extra ? '也可以看上面「怎麼下板」，混用不同板材找多出最少的。' : '')}`;
     }
     return h;
   }
