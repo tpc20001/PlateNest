@@ -52,5 +52,5 @@ const dx2 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1
 ok('Logo 圖層勾回來 → 多 5 個小圖形', dx2.parts[0].loops.length === 9, dx2.parts[0].loops.length);
 const dx3 = D.loadDxf(fs.readFileSync(__dirname + '/sample_drawing.dxf', 'latin1'), 'PART-A', { layers: { LOGO: true }, minFeature: 2 });
 ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 && dx3.parts[0].small === 5, dx3.parts[0].small);
-fs.writeFileSync('/tmp/nest_demo.json', JSON.stringify({ L: Lsh, res: N.nest([PL], sheet, { spacing: 3, mode: 'fill' }), bm: P.outer, bmres: N.nest([P], { L: 300, W: 80, border: 3 }, { spacing: 3, mode: 'fill' }) }));
+fs.writeFileSync(require('path').join(require('os').tmpdir(), 'nest_demo.json'), JSON.stringify({ L: Lsh, res: N.nest([PL], sheet, { spacing: 3, mode: 'fill' }), bm: P.outer, bmres: N.nest([P], { L: 300, W: 80, border: 3 }, { spacing: 3, mode: 'fill' }) }));
 console.log(fail ? `\n${fail} FAIL` : '\nALL PASS'); process.exit(fail ? 1 : 0);
