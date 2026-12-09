@@ -216,6 +216,10 @@
 ## 3b-23. V0.0.26（網頁版手機 body.web3）
 - `hasParts`：.drop 隱藏、#addMore「📥 加檔」在零件標題旁；`.pbtnIn` 角度／翻面小按鈕在 270° 旁（`.pbtnRow` 隱藏）；`.pname` 可以左右滑；#split／#gBC 6px 高、::after「☰」把手壓在邊框上。只影響手機寬度的網頁版。
 
+## 3b-24. V0.0.27（網頁版）
+- 板材表 WEB：無標題列（.sTitle 隱藏）、欄 ✓ 長 寬 留邊 庫存 ✕（data-del＋confirm）、最後一列 #addSheetRow；`NEAT_MAP` 網頁版 [0,1,3]；刀具／間距移到 .goRow（拉桿右邊），間距不再自動。
+- 手機：三個固定視窗（32%／30%／其餘），#split／#gBC 只當 8px 空隙（使用者最後決定不要拖曳）；板材卡 flex column，#sheetsBox 捲、goRow 固定在下面。`#sheets tr:first-child{will-change:auto}` 讓表頭 sticky 正常。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

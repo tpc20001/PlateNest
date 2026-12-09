@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.26';
+const VERSION = '0.0.27';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -173,10 +173,11 @@ function webName(s) { let n = `${s.L}×${s.W}`, k = 2; const base = n; while (S.
 function drawSheets() {
   const ed = sheetEdit;
   $('#sheetEditBar').innerHTML = ed ? `<span class="mut">勾要處理的板材：</span><button class="sm" id="seAll">全選</button><button class="sm" id="seDup" ${sheetSel.size ? '' : 'disabled'}>📄 複製（${sheetSel.size}）</button><button class="sm danger" id="seDel" ${sheetSel.size ? '' : 'disabled'}>🗑 刪除（${sheetSel.size}）</button><button class="sm acc" id="seDone">完成</button>` : '<button class="sm ghost" id="seEdit">✏️ 編輯</button>';
-  if (WEB) $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th>用</th><th>長</th><th>寬</th><th>留邊</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
-   ${ed ? `<td><input type="checkbox" data-sel="${i}" ${sheetSel.has(i) ? 'checked' : ''} style="accent-color:var(--bad)"></td>` : ''}<td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td>
-   <td><input data-s="L" data-i="${i}" value="${s.L}" inputmode="decimal" style="width:64px"></td><td><input data-s="W" data-i="${i}" value="${s.W}" inputmode="decimal" style="width:64px"></td>
-   <td><input data-s="border" data-i="${i}" value="${s.border}" inputmode="decimal" style="width:48px"></td></tr>` }).join('');
+  if (WEB) $('#sheets').innerHTML = `<tr><th></th><th>長</th><th>寬</th><th>留邊</th><th>庫存</th><th></th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
+   <td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td>
+   <td><input data-s="L" data-i="${i}" value="${s.L}" inputmode="decimal"></td><td><input data-s="W" data-i="${i}" value="${s.W}" inputmode="decimal"></td>
+   <td><input data-s="border" data-i="${i}" value="${s.border}" inputmode="decimal"></td><td><input data-s="stock" data-i="${i}" value="${esc(s.stock)}" placeholder="不限" inputmode="numeric"></td>
+   <td><button class="sm ghost sdel" data-del="${i}" title="刪除">✕</button></td></tr>` }).join('') + '<tr class="saddRow"><td colspan="6"><button class="sm" id="addSheetRow">＋ 增加板材</button></td></tr>';
   else $('#sheets').innerHTML = `<tr>${ed ? '<th>選</th>' : ''}<th title="勾的才會拿來比較">比較</th><th>名稱</th><th>長 X</th><th>寬 Y</th><th title="最外圍不能用的寬度">外圍</th><th title="還有幾片；空白＝不限（可以叫貨）">庫存</th></tr>` + sheetOrder().map(i => { const s = S.sheets[i]; return `<tr data-row="${i}" class="${i === S.cur ? 'pick' : ''}">
    ${ed ? `<td><input type="checkbox" data-sel="${i}" ${sheetSel.has(i) ? 'checked' : ''} style="accent-color:var(--bad)"></td>` : ''}<td><input type="checkbox" data-on="${i}" ${s.on !== false ? 'checked' : ''}></td>
    <td><input data-s="name" data-i="${i}" value="${esc(s.name)}" style="width:120px"></td>
@@ -188,6 +189,9 @@ function drawSheets() {
   $$('#sheets input[data-s]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.s;
     s[k] = k === 'name' ? e.value : k === 'stock' ? stockVal(e) : k === 'price' ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0;
     if (WEB && (k === 'L' || k === 'W')) webName(s); save() });
+  $$('#sheets [data-del]').forEach(b => b.onclick = () => { const s = S.sheets[+b.dataset.del]; if (S.sheets.length <= 1) return alert('至少要留一種板材');
+    if (!confirm(`刪除板材 ${s.name}？`)) return; const cn = S.sheets[S.cur] && S.sheets[S.cur].name; S.sheets.splice(+b.dataset.del, 1); S.cur = Math.max(0, S.sheets.findIndex(x => x.name === cn)); save(); drawSheets() });
+  if ($('#addSheetRow')) $('#addSheetRow').onclick = () => $('#addSheet').click();
   $$('#sheets input[data-sel]').forEach(e => e.onchange = () => { e.checked ? sheetSel.add(+e.dataset.sel) : sheetSel.delete(+e.dataset.sel); drawSheets() });
   if (ed) {
     $('#seAll').onclick = () => { if (sheetSel.size === S.sheets.length) sheetSel.clear(); else S.sheets.forEach((_, i) => sheetSel.add(i)); drawSheets() };
@@ -224,16 +228,22 @@ function dragBar(el, onStart, onMove, onEnd) {
   dragBar($('#split'), () => { w0 = $('#wrap > .col').getBoundingClientRect().width }, dx => setW(w0 + dx), () => LS.set('leftW', Math.round($('#wrap > .col').getBoundingClientRect().width)));
   $('#split').ondblclick = () => { LS.set('leftW', 0); wrap.style.removeProperty('--lw') };
 }
-$('#addSheet').onclick = () => { S.sheets.push({ name: '新板材', L: 300, W: 200, border: 0, on: true, price: '', stock: '' }); save(); drawSheets() };
+$('#addSheet').onclick = () => { const n = { name: '新板材', L: 300, W: 200, border: 0, on: true, price: '', stock: '' }; S.sheets.push(n); if (WEB) webName(n); save(); drawSheets(); if (WEB) { const b = $('#sheetsBox'); b.scrollTop = b.scrollHeight } };
 $('#tool').value = S.tool; $('#sp').value = S.sp; 
 const NEAT_TXT = ['塞滿', '整齊', '更整齊', '最整齊'], NEAT_HELP = ['放最多，不管整不整齊', '排成整齊的排（一正一反卡緊、排跟排錯開）', '排跟排上下對齊、不錯開', '全部同一個方向的格子'];
-const drawNeat = () => { $('#neat').value = S.neatLvl; $$('#neatLbl span').forEach((x, i) => x.classList.toggle('on', i === S.neatLvl)); $('#neatHelp').textContent = NEAT_HELP[S.neatLvl] };
-$('#neat').oninput = () => { S.neatLvl = +$('#neat').value; LS.set('neatLvl', S.neatLvl); drawNeat() };
-$$('#neatLbl span').forEach((x, i) => x.onclick = () => { S.neatLvl = i; LS.set('neatLvl', i); drawNeat() });
+const NEAT_MAP = WEB ? [0, 1, 3] : [0, 1, 2, 3];      // 網頁版拿掉「更整齊」
+if (WEB) { $('#neat').max = 2; $$('#neatLbl span')[2].remove(); if (!NEAT_MAP.includes(S.neatLvl)) S.neatLvl = 1 }
+const drawNeat = () => { const k = NEAT_MAP.indexOf(S.neatLvl); $('#neat').value = k; $$('#neatLbl span').forEach((x, i) => x.classList.toggle('on', i === k)); $('#neatHelp').textContent = NEAT_HELP[S.neatLvl] };
+$('#neat').oninput = () => { S.neatLvl = NEAT_MAP[+$('#neat').value]; LS.set('neatLvl', S.neatLvl); drawNeat() };
+$$('#neatLbl span').forEach((x, i) => x.onclick = () => { S.neatLvl = NEAT_MAP[i]; LS.set('neatLvl', S.neatLvl); drawNeat() });
 drawNeat();
 const spHint = () => { const t = num($('#tool').value), s = num($('#sp').value); $('#spHint').textContent = s < t + 0.3 ? `⚠ 間距 ${s} 比刀具 ${t} 加 0.3 還小，相鄰的零件刀路會互相切到` : `零件邊到邊至少 ${s} mm（刀 ${t} 走中間，兩邊各留 ${((s - t) / 2).toFixed(2)}）` };
-$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = WEB ? +(S.tool + 0.5).toFixed(2) : num($('#sp').value) || 3; if (WEB) $('#sp').value = S.sp; save(); spHint() };
-if (WEB) { S.sp = +(S.tool + 0.5).toFixed(2); $('#sp').value = S.sp; $('#tool').closest('label').firstChild.textContent = '刀具'; $('#tool').title = '間距自動＝刀具＋0.5' }   // 網頁版：只設刀具，間距＝刀具＋0.5
+$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = num($('#sp').value) || 3; save(); spHint() };
+if (WEB) {      // 網頁版：刀具、間距搬到整齊拉桿右邊（同一列）；「＋ 板材」改成表格最後一列
+  $('#tool').closest('label').firstChild.textContent = '刀具'; $('#sp').closest('label').firstChild.textContent = '間距';
+  const row = $('#go').parentElement; row.classList.add('goRow'); row.append($('#tool').closest('label'), $('#sp').closest('label'));
+  $('#addSheet').parentElement.style.display = 'none';
+}
 
 spHint(); drawSheets(); drawParts();
 
@@ -777,8 +787,8 @@ if (WEB) {
   $('#sheetsBox').style.height = '';
   // 手機（窄螢幕）：零件／板材／結果 三塊，中間兩條看不到的分界可以拖
   const A = $('#wrap > .col'), B = $('#wrap > .col:last-child > .card'), gBC = document.createElement('div'); gBC.id = 'gBC'; B.after(gBC);
-  const H = { a: 0, b: 0 }, fit = () => { const tot = $('#wrap').clientHeight; if (!H.a) { H.a = Math.round(tot * .3); H.b = Math.round(tot * .3) } A.style.flexBasis = H.a + 'px'; B.style.flexBasis = H.b + 'px' };
-  const nar = matchMedia('(max-width:860px)'), mode = () => { document.body.classList.toggle('web3', nar.matches); if (nar.matches) fit(); else { A.style.flexBasis = B.style.flexBasis = '' } };
+  const H = { a: 0, b: 0 }, fit = () => { const tot = $('#wrap').clientHeight; { H.a = Math.round(tot * .32); H.b = Math.round(tot * .3) }  /* 手機：三個固定視窗，各自往下滑 */ A.style.flexBasis = H.a + 'px'; B.style.flexBasis = H.b + 'px' };
+  const nar = matchMedia('(max-width:860px)'); addEventListener('resize', () => nar.matches && fit()); const mode = () => { document.body.classList.toggle('web3', nar.matches); if (nar.matches) fit(); else { A.style.flexBasis = B.style.flexBasis = '' } };
   nar.addEventListener ? nar.addEventListener('change', mode) : nar.addListener(mode); mode();
   let a0 = 0, b0 = 0;
   const lim = v => Math.max(60, Math.min($('#wrap').clientHeight - 140, v));
