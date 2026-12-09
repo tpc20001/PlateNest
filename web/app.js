@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.24';
+const VERSION = '0.0.25';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -231,7 +231,8 @@ $('#neat').oninput = () => { S.neatLvl = +$('#neat').value; LS.set('neatLvl', S.
 $$('#neatLbl span').forEach((x, i) => x.onclick = () => { S.neatLvl = i; LS.set('neatLvl', i); drawNeat() });
 drawNeat();
 const spHint = () => { const t = num($('#tool').value), s = num($('#sp').value); $('#spHint').textContent = s < t + 0.3 ? `⚠ 間距 ${s} 比刀具 ${t} 加 0.3 還小，相鄰的零件刀路會互相切到` : `零件邊到邊至少 ${s} mm（刀 ${t} 走中間，兩邊各留 ${((s - t) / 2).toFixed(2)}）` };
-$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = num($('#sp').value) || 3; save(); spHint() };
+$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = WEB ? +(S.tool + 0.5).toFixed(2) : num($('#sp').value) || 3; if (WEB) $('#sp').value = S.sp; save(); spHint() };
+if (WEB) { S.sp = +(S.tool + 0.5).toFixed(2); $('#sp').value = S.sp; $('#tool').closest('label').firstChild.textContent = '刀具'; $('#tool').title = '間距自動＝刀具＋0.5' }   // 網頁版：只設刀具，間距＝刀具＋0.5
 
 spHint(); drawSheets(); drawParts();
 

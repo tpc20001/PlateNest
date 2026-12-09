@@ -210,6 +210,9 @@
 - 網頁版搬到**組織 PlateNest**（使用者不想網址看到帳號）：倉庫 `PlateNest/PlateNest.github.io`（public，從 main 根目錄自動 Pages），網址 **https://platenest.github.io/**。tpc20001/PlateNest 的 pages.yml 已刪。
 - **每次發版後手動更新網頁版**：`python3 build/make_site.py /tmp/site` → 複製到 `/home/claude/platenest.github.io`（clone `PlateNest/platenest.github.io`，需 add_repo push）→ commit 用 `-c user.name=PlateNest -c user.email=platenest@users.noreply.github.com` → push main。make_site 會拿掉 CHANGELOG／remote／sync／update.json（不要出現 tpc20001）。
 
+## 3b-22. V0.0.25
+- 網頁版只顯示「刀具」，間距自動＝刀具＋0.5（#spLbl 隱藏）。電腦版不變。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。
