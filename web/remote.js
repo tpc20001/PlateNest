@@ -6,6 +6,7 @@
   const $ = s => document.querySelector(s);
   const api = (p, b) => fetch(p, b === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let S_phoneNote = false;
   let info = null, up = null, applying = false, offline = 0, applied = false, installEvt = null, serveBusy = false;
   // https（Tailscale Serve）打開時：註冊 Service Worker → Chrome 可以「安裝」成 App
   if (window.isSecureContext && 'serviceWorker' in navigator && !/^(127\.|localhost)/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => { });
@@ -115,7 +116,11 @@
     try {
       const p = await fetch('/ping', { cache: 'no-store' }).then(r => r.json());
       if (offline) { banner.style.display = 'none'; offline = 0 }
-      if (info && p.version !== info.version) location.reload();
+      if (info && p.version !== info.version) {
+        // 電腦這邊（或是自己按的更新）→ 重新整理；手機／平板 → 不打斷，停在原本的版本，提示關掉重開
+        if (info.local || applied) location.reload();
+        else if (!S_phoneNote) { S_phoneNote = true; banner.className = 'msg i'; banner.style.display = 'block'; banner.textContent = `💡 電腦已經更新到 V${p.version}。這台先用原本的版本，關掉再打開就會換成新版。` }
+      }
     } catch (e) {
       offline++;
       if (offline >= 2) { banner.style.display = 'block'; banner.textContent = applied || (up && up.state === 'restarting') ? '⏳ 正在換成新版（重開中），好了會自動重新整理…' : '⚠ 連不到電腦上的 PlateNest（電腦關了、睡著了，或 Tailscale 斷了）。會自動重試。' }

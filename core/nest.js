@@ -165,8 +165,40 @@
     return { members: [{ pts: PA, rot: 0 }, { pts: PB, rot: best.B.rot }], gain: 1 - best.ar / (2 * single) };
   }
 
+  /** 整齊排列用的「一排的一對」：B 轉某個角度放在 A 旁邊（上下錯開幾種高度），挑合起來外框最小的幾組。
+   *  回傳 [{members:[{pts,rot}]}]（跟 findPair 一樣的格式），之後在整齊排列裡實際排排看，選最多的那組 */
+  function rowPairs(p, R, res) {
+    const base = p.angle || 0, A = rasterize(p.outer, base, R, res), rots = rotsOf(p);
+    const out = [];
+    for (const r of rots) {
+      const B = rasterize(p.outer, base + r, R, res); B.rot = r;
+      const S = Sheet((A.w + 2 * B.w + 4) * res, (A.h + 2 * B.h + 4) * res, 0, res); const ax = B.w + 2, ay = B.h + 2; S.put(A, ax, ay);
+      const step = Math.max(1, Math.round(A.h / 16));
+      for (let oy = -Math.floor(A.h * 0.75); oy <= Math.floor(A.h * 0.75); oy += step) {
+        const y = ay + oy; if (y < 0 || y + B.h > S.h) continue;
+        let bestX = null;
+        for (let x = 0; x <= S.w - B.w; x++) {
+          if (S.test(B, x, y) >= 0) continue;
+          const X0 = Math.min(ax, x), X1 = Math.max(ax + A.w, x + B.w), Y0 = Math.min(ay, y), Y1 = Math.max(ay + A.h, y + B.h);
+          const ar = (X1 - X0) * (Y1 - Y0);
+          if (!bestX || ar < bestX.ar) bestX = { ar, dx: x - ax, dy: y - ay };
+        }
+        if (bestX) out.push({ ar: bestX.ar, B, dx: bestX.dx, dy: bestX.dy });
+      }
+    }
+    out.sort((a, b) => a.ar - b.ar);
+    const pick = [];
+    for (const c of out) { if (pick.length >= 4) break; if (!pick.some(q => q.B.rot === c.B.rot && Math.abs(q.dx - c.dx) < 3 && Math.abs(q.dy - c.dy) < 3)) pick.push(c) }
+    const [ax0, ay0] = bboxOf(rotPts(p.outer, base)), PA = placeAt0(rotPts(p.outer, base));
+    return pick.map(c => {
+      const PBr = rotPts(p.outer, base + c.B.rot), [bx0, by0] = bboxOf(PBr);
+      const bx = c.dx * res + (bx0 - c.B.ox) - (ax0 - A.ox), by = c.dy * res + (by0 - c.B.oy) - (ay0 - A.oy);
+      return { members: [{ pts: PA, rot: 0 }, { pts: placeAt0(PBr).map(([x, y]) => [x + bx, y + by]), rot: c.B.rot }] };
+    });
+  }
+
   /** 每個零件的排版單位：single（4 個方向或只有 0°）、pair（有的話；一對也可以轉 0／90／180／270） */
-  function buildUnits(parts, R, res, extra, usePairs) {
+  function buildUnits(parts, R, res, extra, usePairs, neat) {
     return parts.map(p => {
       const base = p.angle || 0; const rots = rotsOf(p);
       const PA = placeAt0(rotPts(p.outer, base));
@@ -177,7 +209,13 @@
         const key = R + '|' + res; const pr = key in pc ? pc[key] : (pc[key] = findPair(p, R, res));
         if (pr) pair = rots.map(r => { const m = unitMask(pr.members, r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m });
       }
-      return { single, pair };
+      let rowp = null;
+      if (neat) {
+        let pc = PAIRS.get(p); if (!pc) PAIRS.set(p, pc = {});
+        const key = 'row|' + R + '|' + res; const rp = key in pc ? pc[key] : (pc[key] = rowPairs(p, R, res));
+        rowp = rp.flatMap(pr => rots.map(r => { const m = unitMask(pr.members, r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m }));
+      }
+      return { single, pair, rowp };
     });
   }
 
@@ -205,7 +243,7 @@
         log(`  試「${name}」：準備零件形狀…`);
         // 一行一行：把零件沿對角線「鏡射」後在轉過的板子上照列排，排完再鏡射回來 → 零件本身只有旋轉（沒有鏡射），而且一樣從左下角開始排
         const P2 = tr ? parts.map(mirPart) : parts;
-        const units = buildUnits(P2, R, res, 0, usePairs);
+        const units = buildUnits(P2, R, res, 0, usePairs, opt.neat);
         log(`    形狀好了（${Date.now() - t1} ms）${usePairs ? '，互扣：' + units.map(u => u.pair ? '有' : '沒有').join('、') : ''}`);
         if (usePairs && units.every(u => !u.pair)) { log('    沒有比較省的互扣，跳過'); continue }
         const sh = tr ? { L: sheet.W, W: sheet.L } : sheet; t1 = Date.now();
@@ -228,7 +266,7 @@
     if (Array.isArray(p.rots)) return [0, ...p.rots.map(r => ((r % 360) + 360) % 360).filter(r => r && r % 90 === 0)].filter((r, i, a) => a.indexOf(r) === i);
     return p.allowRotate === false ? [0] : [0, 90, 180, 270];
   }
-  const PAIRS = new WeakMap(), MIRS = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
+  const PAIRS = new WeakMap(), MIRS = new WeakMap(), LAT = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
   function mirPart(p) {
     let m = MIRS.get(p);
     if (!m) MIRS.set(p, m = Object.assign({}, p, { outer: rotPts(p.outer, p.angle || 0).map(([x, y]) => [y, x]), angle: 0, rots: rotsOf(p).map(r => (360 - r) % 360) }));   // 鏡射後轉 r ＝ 原本轉 −r
@@ -250,17 +288,37 @@
   function runNeat(parts, units, sheet, res, edgeCells, opt) {
     const S = Sheet(sheet.L, sheet.W, edgeCells, res);
     const e = Math.max(0, edgeCells), Wc = S.w - 2 * e, Hc = S.h - 2 * e;
-    const optsOf = i => [...units[i].single, ...(units[i].pair || [])].filter(m => m.w <= Wc && m.h <= Hc);
+    const optsOf = i => [...units[i].single, ...(units[i].pair || []), ...(units[i].rowp || [])].filter(m => m.w <= Wc && m.h <= Hc);
+    /** 一個單位怎麼「規則地」排最緊：同一排的間距 px、排跟排的間距 dy、單數排往右錯開 sx（雙排一循環，看起來還是整齊的） */
+    function lattice(m) {
+      let L = LAT.get(m); if (L) return L;
+      const T = Sheet((m.w * 5 + 4) * res, (m.h * 4 + 4) * res, 0, res), bx = 2 * m.w + 2, by = m.h + 2;
+      T.put(m, bx, by);
+      let px = 1; while (px < m.w && T.test(m, bx + px, by) >= 0) px++;
+      for (const k of [-2, -1, 1, 2]) T.put(m, bx + k * px, by);          // 一整排
+      const dyFor = sx => { let dy = 1; while (dy < m.h && T.test(m, bx + sx, by + dy) >= 0) dy++; return dy };
+      const dy0 = dyFor(0); let best = { sx: 0, dy: dy0 };
+      if (px > 1) for (let sx = 1; sx < px; sx++) { const dy = dyFor(sx); if (2 * dy >= dy0 && dy < best.dy - 0.01) best = { sx, dy } }
+      L = { px, dy0, sx: best.sx, dy: best.dy }; LAT.set(m, L); return L;
+    }
+    /** 用 W 格寬、整個高度，能放幾個（照這個單位的規則排法） */
+    function countIn(m, L, W, alt) {
+      const dy = alt ? L.dy : L.dy0, rows = Math.floor((Hc - m.h) / dy) + 1; let n = 0;
+      for (let r = 0; r < rows; r++) { const x0 = alt && r % 2 ? L.sx : 0; if (W - x0 >= m.w) n += Math.floor((W - x0 - m.w) / L.px) + 1 }
+      return n * m.members.length;
+    }
     /** 放 n 個最窄要多寬（格子數）。n＝Infinity：給 avail 寬度能放最多的 */
     function fit(i, n, avail) {
       let best = null;
       for (const m of optsOf(i)) {
-        const u = m.members.length, rowsMax = Math.floor(Hc / m.h);
-        let c, rows, can;
-        if (isFinite(n)) { c = Math.ceil(n / (rowsMax * u)); if (c * m.w > avail) c = Math.floor(avail / m.w); if (c <= 0) continue; can = Math.min(n, c * rowsMax * u); rows = Math.ceil(can / (c * u)) }
-        else { c = Math.floor(avail / m.w); if (c <= 0) continue; rows = rowsMax; can = c * rows * u }
-        const w = c * m.w;
-        if (!best || can > best.can || (can === best.can && (w < best.w || (w === best.w && rows * m.h < best.rows * best.m.h)))) best = { m, c, rows, can, w };
+        const L = lattice(m);
+        for (const alt of (L.sx ? [false, true] : [false])) {
+          let W;
+          if (isFinite(n)) { W = m.w; while (W <= avail && countIn(m, L, W, alt) < n) W += L.px; if (W > avail) W = avail }
+          else W = avail;
+          const can = Math.min(isFinite(n) ? n : Infinity, countIn(m, L, W, alt)); if (!can) continue;
+          if (!best || can > best.can || (can === best.can && (W < best.w || (W === best.w && !alt && best.alt)))) best = { m, L, alt, can, w: W };
+        }
       }
       return best;
     }
@@ -269,16 +327,20 @@
       parts.forEach((p, i) => {
         const n = needs[i]; if (!n) return;
         const f = fit(i, n, e + Wc - x); if (!f) return;
-        const { m, c } = f; let k = 0;
-        for (let r = 0; r < f.rows && k < f.can; r++) for (let cc = 0; cc < c && k < f.can; cc++) {
-          const px = x + cc * m.w, py = e + r * m.h;
-          if (place) {
-            if (S.test(m, px, py) >= 0) continue;
-            S.put(m, px, py);
-            for (const q of m.members) { if (k >= f.can) break; pls.push({ id: p.id, x: px * res + q.offx, y: py * res + q.offy, rot: q.rot, angle: p.angle || 0 }); k++ }
-          } else k += Math.min(m.members.length, f.can - k);
+        const { m, L, alt } = f, dy = alt ? L.dy : L.dy0, rows = Math.floor((Hc - m.h) / dy) + 1; let k = 0, used = 0;
+        for (let r = 0; r < rows && k < f.can; r++) {
+          const x0 = alt && r % 2 ? L.sx : 0;
+          for (let cx = x + x0; cx + m.w <= x + f.w && k < f.can; cx += L.px) {
+            const py = e + r * dy;
+            if (place) {
+              if (S.test(m, cx, py) >= 0) continue;
+              S.put(m, cx, py);
+              for (const q of m.members) { if (k >= f.can) break; pls.push({ id: p.id, x: cx * res + q.offx, y: py * res + q.offy, rot: q.rot, angle: p.angle || 0 }); k++ }
+            } else k += Math.min(m.members.length, f.can - k);
+            used = Math.max(used, cx + m.w - x);
+          }
         }
-        got[i] = k; x += f.w;
+        got[i] = k; x += Math.max(used, 1);
       });
       return { got, pls };
     }
@@ -376,7 +438,7 @@
     const T = opts.map((x, i) => Object.assign({ i }, x)).filter(x => x.cap > 0);
     if (!T.length) return [];
     const priced = T.every(t => t.price > 0);
-    const stock = t => (t.stock === '' || t.stock == null || !isFinite(t.stock)) ? Infinity : Math.max(0, Math.floor(t.stock));
+    const stock = t => !(+t.stock > 0) || !isFinite(t.stock) ? Infinity : Math.floor(t.stock);    // 庫存 0／空白＝不限
     const plans = new Map();
     const add = cnt => {
       if (cnt.some((k, j) => k > stock(T[j]))) return;

@@ -71,6 +71,13 @@ ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 &&
   const xs = new Set(rn.placements.map(q => q.x.toFixed(2))), ys = new Set(rn.placements.map(q => q.y.toFixed(2)));
   ok('整齊排列：排成格子（x、y 只有幾種值）', xs.size * ys.size <= rn.total * 2, `${xs.size} 欄 × ${ys.size} 列`);
 }
+// 整齊排列不要比塞滿差太多（楔形零件，只能轉 180°：一正一反排成整齊的排）
+{
+  const Wg = [[0, 0], [30, 0], [85.5, 16], [85.5, 28], [30, 44], [0, 44]], sh = { L: 520, W: 380, border: 5 };
+  const d = N.nest([{ id: 'w', name: 'W', outer: Wg, rots: [180] }], sh, { spacing: 3, mode: 'fill', res: 0.5 });
+  const q = { id: 'w', name: 'W', outer: Wg, rots: [180] }, n = N.nest([q], sh, { spacing: 3, mode: 'fill', res: 0.5, neat: true }), v = N.verify([q], n.placements, 3);
+  ok('整齊排列（楔形、只轉 180°）≥ 塞滿的 85%、不重疊', n.total >= d.total * 0.85 && v.overlap === 0 && v.minDist >= 3 - 1e-6, `整齊 ${n.total} vs 塞滿 ${d.total}`);
+}
 const plan = N.planOrder([{ name: '大', cap: 800, area: 720000 }, { name: '中', cap: 334, area: 300000 }, { name: '小', cap: 120, area: 120000 }], 1000);
 ok('訂單 1000 個：最省是 中×3（多 2 個）', plan[0].use.length === 1 && plan[0].use[0].name === '中' && plan[0].use[0].k === 3 && plan[0].extra === 2, plan[0].use.map(u => u.name + '×' + u.k).join('+'));
 ok('訂單：大×2（浪費 600）排在後面', plan.findIndex(p => p.use.length === 1 && p.use[0].name === '大') > 0);
