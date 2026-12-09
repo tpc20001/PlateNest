@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.30';
+const VERSION = '0.0.31';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -352,8 +352,8 @@ function drawOut(keepFocus) {
     const optOf = c => ({ name: c.sheet.name, cap: cap(c), area: c.sheet.L * c.sheet.W, price: +c.sheet.price || 0, stock: c.sheet.stock, off: c.sheet.on === false });
     if (has) {
       const okOn = on.filter(c => !bannedBy(c.sheet.name).length), okAll = S.compare.filter(c => !bannedBy(c.sheet.name).length);
-      const plans = Nest.planOrder(okOn.map(optOf), need, { max: hasMax ? hiN : 0, sort: 'cost', n: 8 });   // 固定最省料（有單價就最省錢）
-      h += `<h2 style="margin-top:14px">🧾 怎麼下板（可以混用不同板材，${priced ? '最省錢' : '最省料'}的排前面）</h2>`;
+      const plans = Nest.planOrder(okOn.map(optOf), need, { max: hasMax ? hiN : 0, sort: 'sheets', n: 8 });   // 使用者：板材片數最少的排第一（一樣多再比省料／省錢）
+      h += `<h2 style="margin-top:14px">🧾 怎麼下板（可以混用不同板材，用的板材片數最少的排前面）</h2>`;
       if (!plans.length) h += '<div class="msg w">勾選的板材做不到：都放不下、被設定不用，或庫存不夠。</div>';
       else h += planTable(WEB ? plans.slice(0, 3) : plans, priced, hasMax, u);
       S.lastPlans = plans;

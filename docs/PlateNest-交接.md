@@ -231,6 +231,9 @@
 - 網頁版下載：`webLays()` 照 S.lastPlans[0]（有填數量才有）每種板材排一次 → `layoutPdfMulti(items, rec, foot)` 一種板一頁＋合計；DXF 多種用 `makeZip()`（不壓縮、UTF-8 檔名）。檔名 `layName()` 只用 ASCII（中文檔名在 blob 下載會被吃掉）。
 - 網頁版 session：`sessSave(how)` 存 parts／files／compare／result… 到 sessionStorage（太大就不存原始檔）；visibilitychange hidden＝'hide'、pagehide＝'unload'（pagehide 後不再被 hidden 蓋掉）。載入時 nav=reload 且 8 秒內 unload → 使用者自己重新整理 → 清掉；其他（被瀏覽器丟掉再載入、document.wasDiscarded）→ 接回。
 
+## 3b-27. V0.0.31
+- 使用者更正：怎麼下板改 sort 'sheets'（片數最少優先，再 cost/area、extra）。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。
