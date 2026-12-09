@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
 PORT = 8491
+HTTPS_PORT = PORT + 1000   # Tailscale 上 PlateNest 自己的 HTTPS 埠（照 VideoSift 規則：本機埠＋1000）。絕不碰 443（TikLive 在用），也不跑 serve reset
 WEB = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent)) / 'web'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 FROZEN = bool(getattr(sys, 'frozen', False))
@@ -123,33 +124,52 @@ def find_tailscale():
 
 
 # ------------------------------------------------------------------ Tailscale Serve：給手機一個 https 網址 → 可以「安裝」成 App
-serve = {'on': False, 'url': '', 'enableUrl': '', 'err': '', 'busy': False, 'out': ''}
+serve = {'on': False, 'url': '', 'enableUrl': '', 'err': '', 'busy': False, 'out': '', 'others': [], 'fixed443': False, 'port': HTTPS_PORT}
 
 
 def serve_url():
-    return f'https://{ts_info["dns"]}/' if ts_info.get('dns') else ''
+    return f'https://{ts_info["dns"]}:{HTTPS_PORT}/' if ts_info.get('dns') else ''
+
+
+def serve_json():
+    rc, txt = ts_cmd('serve', 'status', '--json', timeout=6)
+    if rc != 0 or '{' not in txt: return {}
+    try: return json.loads(txt[txt.index('{'):])
+    except Exception: return {}
 
 
 def serve_status():
-    rc, txt = ts_cmd('serve', 'status', '--json', timeout=6)
-    on = rc == 0 and (f':{PORT}' in txt)
-    serve.update(on=on, url=serve_url() if on else '')
+    j = serve_json(); tcp = {str(k) for k in (j.get('TCP') or {})}
+    on = str(HTTPS_PORT) in tcp
+    serve.update(on=on, url=serve_url() if on else '', others=sorted(p for p in tcp if p != str(HTTPS_PORT)))
     return serve
 
 
+def fix_old_443():
+    """V0.0.03 開 HTTPS 時誤用了 443（會蓋掉 TikLive）。只有 443 整個都指到 PlateNest（8491）才關掉它；有別的程式的設定就不動。"""
+    try:
+        web = serve_json().get('Web') or {}
+        for host, cfg in web.items():
+            if not str(host).endswith(':443'): continue
+            prox = [str(h.get('Proxy') or '') for h in (cfg.get('Handlers') or {}).values()]
+            if prox and all(f':{PORT}' in x for x in prox):
+                rc, txt = ts_cmd('serve', '--https=443', 'off', timeout=15)
+                serve['fixed443'] = True; log('fix 443 (V0.0.03 leftover) →', rc, txt[-200:])
+    except Exception as e: log('fix 443 fail', e)
+
+
 def serve_enable():
-    """tailscale serve --bg 8491：https://電腦名.xxx.ts.net/ → 本機 8491。第一次可能要先在 Tailscale 網站按「開啟」。"""
+    """tailscale serve --bg --https=9491 http://127.0.0.1:8491：https://電腦名.xxx.ts.net:9491/ → 本機 8491。第一次可能要先在 Tailscale 網站按「開啟」。"""
     if serve['busy']: return serve
     serve.update(busy=True, err='', enableUrl='')
     try:
         if not ts_info.get('dns'): find_tailscale()
-        rc, txt = ts_cmd('serve', '--bg', str(PORT), timeout=20)
+        rc, txt = ts_cmd('serve', '--bg', f'--https={HTTPS_PORT}', f'http://127.0.0.1:{PORT}', timeout=40)
         serve['out'] = txt[-800:]
         m = re.search(r'https://login\.tailscale\.com/\S+', txt)
         if m: serve['enableUrl'] = m.group(0)
-        m2 = re.search(r'https://[\w.-]+\.ts\.net/?', txt)
         if rc == 0:
-            serve.update(on=True, url=(m2.group(0).rstrip('/') + '/') if m2 else serve_url())
+            serve.update(on=True, url=serve_url())
         elif rc == -1 and not txt:
             serve['err'] = '找不到 Tailscale（電腦沒裝？）'
         elif serve['enableUrl']:
@@ -167,7 +187,7 @@ def serve_enable():
 
 
 def serve_disable():
-    rc, txt = ts_cmd('serve', '--https=443', 'off', timeout=10)
+    rc, txt = ts_cmd('serve', f'--https={HTTPS_PORT}', 'off', timeout=20)
     serve.update(on=False, url='', err='' if rc == 0 else txt.strip()[-200:])
     d = load_settings(); d.setdefault('_sys', {})['serve'] = False; save_settings(d)
     return serve
@@ -176,6 +196,7 @@ def serve_disable():
 def ts_startup():
     find_tailscale()
     if not ts_info['ok']: return
+    fix_old_443()
     serve_status()
     if sys_opt('serve') and not serve['on']: serve_enable()
 

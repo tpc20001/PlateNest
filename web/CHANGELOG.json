@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.0.04",
+  "date": "2026-12-10",
+  "items": [
+   "🐞 HTTPS 改用 PlateNest 自己的 Tailscale 埠 :9491（本機埠＋1000，照 VideoSift 規則），不再佔用 443（TikLive 在用）",
+   "🐞 V0.0.03 開過 HTTPS 的：開程式時自動把它留在 443 的設定關掉（只關指到 PlateNest 的，別的程式不動）",
+   "🆕 ⚙ 裡顯示 Tailscale 上其他程式用的埠（只顯示，不動它們）"
+  ]
+ },
+ {
   "version": "0.0.03",
   "date": "2026-12-09",
   "items": [

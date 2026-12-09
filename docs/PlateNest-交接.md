@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.03.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.04.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -78,7 +78,17 @@
 - ⚙ 裡「🔒 開啟 HTTPS」（只有電腦本機能按）；第一次 Tailscale 會回一個 login.tailscale.com 的網址要開 Serve／HTTPS 憑證，畫面會顯示。開成功後記住（_sys.serve），下次開程式自動確認。
 - 經過 Serve 進來的連線 IP 是 127.0.0.1 → 用 Host（ts.net）和 `Tailscale-User-Login` 判斷不是本機（`is_local()`），不能改 Token／HTTPS／結束程式。
 - `web/sw.js`：只做離線頁，不快取（保證拿到最新）。`icon-512.png`、manifest 有 id／scope。
-- 使用者提過 VideoSift Kit 做得很完善要參考，但到 V0.0.03 都沒收到檔案，等他傳了再對齊。
+- V0.0.04：**Tailscale HTTPS 埠一律用 本機埠＋1000＝9491**，`serve --bg --https=9491 http://127.0.0.1:8491`；關閉只關 9491。**絕不碰 443（TikLive）、不跑 serve reset。** V0.0.03 誤用 443，開程式時 `fix_old_443()` 只在 443 全部指到 8491 時才關掉。
+
+## 3b-3. 讀過 VideoSift Kit V0.6.76（SortCut）的做法（使用者說：已經做到的不用硬改，先了解）
+| 項目 | VideoSift | PlateNest 現在 | 之後要不要跟 |
+|---|---|---|---|
+| Tailscale HTTPS | 自己的埠＝本機埠＋1000（TikLive 443、FusionStitch 9361、SortCut 9461）；顯示其他程式的埠 | ✅ V0.0.04 照做（9491） | — |
+| 本機伺服器 | 只聽 127.0.0.1；Tailscale IP／區網 http 是選項（預設關） | 0.0.0.0，只放本機＋100.64/10 | 可以改成預設只聽 127.0.0.1 |
+| 手機登入 | PIN（雜湊加鹽、錯 4 次鎖 5 分鐘、token cookie、唯讀 PIN、登出所有手機） | 沒有（靠 Tailscale 帳號） | 建議加，尤其以後給朋友用 |
+| 更新 | Releases 放 update.json＋程式 zip（熱更新不用關）＋外殼 zip；SHA-256 檢查；開 1 分鐘後、每 6 小時檢查；按了才更新；內附 cacert（有些 Windows 缺 GitHub 根憑證） | 直接換整個 EXE；開程式就檢查、預設自動 | 加 SHA-256、cacert；檔案大了再考慮熱更新 |
+| Actions | 編譯檢查、模組檢查、畫面 smoke test、截圖推 ui-shots 分支給 AI 看、`--latest`；可用 RELEASE_TOKEN 放到另一個公開 repo | 測試＋打包＋發版 | 可以加畫面截圖 |
+| 手機 | 連線狀態列、QR code（hz_qr.py 純 Python）、PNG 圖示自己畫 | 有斷線提示；沒有 QR | QR 可以加 |
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

@@ -59,8 +59,10 @@
         if (sv.on) h += `<div class="msg i" style="margin-top:6px"><b>📲 可以安裝成 App 的網址（https）</b><div style="font:600 16px monospace;margin:6px 0;user-select:all;word-break:break-all">${esc(sv.url)}</div><div style="font-size:12.5px">Chrome 打開 → 右上 ⋮ →「安裝應用程式」（或畫面上的 📲 安裝 App）。第一次開要等幾秒（Tailscale 在申請憑證）。</div></div>`;
         else h += `<div class="msg w" style="margin-top:6px">現在只有 http 網址：手機只能「建立捷徑」，不能「安裝」。要安裝成 App → 開啟 HTTPS。</div>`;
         h += '<div class="mut" style="font-size:12.5px;margin-top:6px">備用（http，只能建立捷徑）：</div>' + urls().map(x => `<div style="font:600 14px monospace;margin:4px 0;user-select:all;word-break:break-all">${esc(x)}</div>`).join('');
-        if (loc) h += `<div class="row" style="margin-top:8px">${sv.on ? '<button class="sm" id="rmSvOff">關閉 HTTPS</button>' : `<button class="acc" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…（最多 20 秒）' : '🔒 開啟 HTTPS（手機可以安裝成 App）'}</button>`}</div>`;
+        if (loc) h += `<div class="row" style="margin-top:8px">${sv.on ? '<button class="sm" id="rmSvOff">關掉 Tailscale 上 PlateNest 的埠</button>' : `<button class="acc" id="rmSvOn" ${serveBusy ? 'disabled' : ''}>${serveBusy ? '⏳ 開啟中…（最多 20 秒）' : '🔒 開啟 HTTPS（手機可以安裝成 App）'}</button>`}</div>`;
         if (sv.err) h += `<div class="msg w">⚠ ${esc(sv.err)}</div>`;
+        if (sv.fixed443) h += '<div class="msg w">已經把 V0.0.03 誤佔的 443 關掉了（PlateNest 現在用自己的 :' + sv.port + '）。<b>TikLive 的手機網址如果打不開，到 TikLive 裡重新開一次它的 HTTPS。</b></div>';
+        if (sv.others && sv.others.length) h += `<div class="mut" style="font-size:12px">Tailscale 上其他程式用的 HTTPS 埠：${sv.others.map(esc).join('、')}（PlateNest 不會動它們）</div>`;
         if (sv.enableUrl) h += `<div class="msg i">第一次要到 Tailscale 網站按「開啟」（只要一次）：<br><a href="${esc(sv.enableUrl)}" target="_blank" style="color:var(--cy);word-break:break-all">${esc(sv.enableUrl)}</a><br>開好後回來再按一次「開啟 HTTPS」。</div>`;
       } else h += '<div class="msg w">這台電腦找不到 Tailscale（沒裝、沒登入，或還在啟動）。裝好登入後按「重新找」。</div>';
       h += `<div class="row" style="margin-top:6px"><button class="sm" id="rmTs">🔄 重新找 Tailscale</button></div>`;
