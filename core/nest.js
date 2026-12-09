@@ -250,12 +250,13 @@
     let best = null;
     for (const usePairs of (opt.pairs === false ? [false] : [false, true])) {
       for (const tr of (opt.transpose === false ? [false] : opt.transpose === 'only' ? [true] : [false, true])) {
-        const name = (opt.neat ? '整齊・' : '') + (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : ''); let t1 = Date.now();
+        const name = (opt.neat ? ['', '整齊', '更整齊', '最整齊'][opt.neatLevel || 1] + '・' : '') + (tr ? '一行一行' : '一列一列') + (usePairs ? '＋互扣' : ''); let t1 = Date.now();
         log(`  試「${name}」：準備零件形狀…`);
         // 一行一行：把零件沿對角線「鏡射」後在轉過的板子上照列排，排完再鏡射回來 → 零件本身只有旋轉（沒有鏡射），而且一樣從左下角開始排
         const P2 = tr ? parts.map(mirPart) : parts;
         const units = buildUnits(P2, R, res, 0, usePairs, opt.neat);
         log(`    形狀好了（${Date.now() - t1} ms）${usePairs ? '，互扣：' + units.map(u => u.pair ? '有' : '沒有').join('、') : ''}`);
+        if (usePairs && opt.neat && (opt.neatLevel || 1) >= 3) continue;      // 最整齊：只用單一零件
         if (usePairs && units.every(u => !u.pair)) { log('    沒有比較省的互扣，跳過'); continue }
         const sh = tr ? { L: sheet.W, W: sheet.L } : sheet; t1 = Date.now();
         const r = (opt.neat ? runNeat : runOnce)(P2, units, sh, res, edgeCells, opt);
@@ -299,7 +300,8 @@
   function runNeat(parts, units, sheet, res, edgeCells, opt) {
     const S = Sheet(sheet.L, sheet.W, edgeCells, res);
     const e = Math.max(0, edgeCells), Wc = S.w - 2 * e, Hc = S.h - 2 * e;
-    const optsOf = i => [...units[i].single, ...(units[i].pair || []), ...(units[i].rowp || [])].filter(m => m.w <= Wc && m.h <= Hc);
+    const lvl = opt.neatLevel || 1;     // 1 整齊（可以錯開、可以一對）、2 更整齊（排跟排不錯開）、3 最整齊（單一零件、同方向的格子）
+    const optsOf = i => (lvl >= 3 ? units[i].single : [...units[i].single, ...(units[i].pair || []), ...(units[i].rowp || [])]).filter(m => m.w <= Wc && m.h <= Hc);
     /** 一個單位怎麼「規則地」排最緊：同一排的間距 px、排跟排的間距 dy、單數排往右錯開 sx（雙排一循環，看起來還是整齊的） */
     function lattice(m) {
       let L = LAT.get(m); if (L) return L;
@@ -323,7 +325,7 @@
       let best = null;
       for (const m of optsOf(i)) {
         const L = lattice(m);
-        for (const alt of (L.sx ? [false, true] : [false])) {
+        for (const alt of (L.sx && lvl < 2 ? [false, true] : [false])) {
           let W;
           if (isFinite(n)) { W = m.w; while (W <= avail && countIn(m, L, W, alt) < n) W += L.px; if (W > avail) W = avail }
           else W = avail;
@@ -374,6 +376,7 @@
     const { got, pls } = lay(needs, true);
     const counts = {}, unplaced = {};
     parts.forEach((p, i) => { counts[p.id] = got[i]; unplaced[p.id] = isFinite(needs[i]) ? Math.max(0, needs[i] - got[i]) : 0 });
+    if (mode === 'ratio' && !sets) { const s2 = Math.min(...parts.map((p, i) => ratio[i] ? Math.floor(got[i] / ratio[i]) : Infinity)); sets = isFinite(s2) ? s2 : 0 }
     let spread = 0; for (const pl of pls) spread = Math.max(spread, pl.y);
     return { placements: pls, counts, unplaced, sets, total: pls.length, spread };
   }

@@ -36,7 +36,8 @@ button.ghost{background:none;border-color:transparent;color:var(--sub);padding:2
 .modal .box{background:var(--card);border:1px solid var(--bd2);border-radius:16px;width:min(760px,100%);max-height:100%;overflow:auto;padding:12px}
 .drop{border:2px dashed var(--bd2);border-radius:12px;padding:18px;text-align:center;color:var(--sub);cursor:pointer}.drop.hot,.drop:hover{border-color:var(--cy);color:var(--tx)}
 .part{display:flex;gap:10px;background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:8px;margin-top:8px}
-.part.off{opacity:.45}.part svg{width:78px;height:62px;flex:none;background:#0b0f14;border-radius:8px}
+.part.off{opacity:.45}
+.pcard{background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:8px;margin-top:10px}.pcard.off{opacity:.45}.pcard .pv{width:100%;height:auto;display:block;background:#0b0f14;border-radius:10px}.pcard b{color:var(--tx2);word-break:break-all}.part svg{width:78px;height:62px;flex:none;background:#0b0f14;border-radius:8px}
 .part .i{flex:1;min-width:0}.part .i b{color:var(--tx2);word-break:break-all}.part .i small{color:var(--sub);display:block}
 .part input.n{width:60px;text-align:center}
 .seg{display:inline-flex;border:1px solid var(--bd2);border-radius:9px;overflow:hidden;flex-wrap:wrap}.seg button{border:0;border-radius:0;padding:6px 10px}.seg button.on{background:var(--sel);box-shadow:inset 0 -2px 0 var(--cy);color:#fff}
@@ -44,9 +45,9 @@ button.ghost{background:none;border-color:transparent;color:var(--sub);padding:2
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}th{color:#aeb7c4;background:#191f27}
 td.n,th.n{text-align:center;font-variant-numeric:tabular-nums}
 #out table{border:1px solid var(--bd)}#out th,#out td{border-left:1px solid var(--bd)}#out th:first-child,#out td:first-child{border-left:0}
-#advBtn.on{border-color:var(--cy);color:#fff}
 #sheetsBox.locked{resize:none}#sheets th{position:sticky;top:0;z-index:3}#sheets tr{will-change:transform}
 #sheets tr.moving{position:relative;z-index:2;box-shadow:0 4px 14px #0008}
+.neatLbl{display:flex;justify-content:space-between;font-size:12px;color:var(--sub)}.neatLbl span{cursor:pointer}.neatLbl span.on{color:#fff;font-weight:700}
 tr.ban td{opacity:.45;text-decoration:line-through}
 .sug{background:#2f9bff10;border:1px solid #2f9bff44;border-radius:10px;padding:8px 10px;margin-top:8px}.sug li{margin:3px 0}tr.pick{background:#263342}tr.click{cursor:pointer}tr.click:hover{background:#1b2330}
 #prev svg{width:100%;height:auto;background:#0b0f14;border-radius:10px;display:block}
@@ -71,11 +72,6 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
  <div class="col">
   <div class="card"><h2>🧩 零件</h2>
    <div class="drop" id="drop"><b>📥 拖 STEP／DXF 進來</b><br>或點這裡選檔案（可以一次很多個）<input id="fi" type="file" accept=".step,.stp,.dxf,.STEP,.STP,.DXF" multiple hidden></div>
-   <div id="tgtBox" style="margin-top:10px"></div>
-   <button id="advBtn" class="sm" style="margin-top:8px"></button>
-   <div id="adv" hidden style="margin-top:6px;padding:8px;border:1px solid var(--bd2);border-radius:10px">
-    <div class="row"><div class="seg" id="mode"><button data-m="set">一套一套（預設）</button><button data-m="qty">每個零件指定數量</button><button data-m="min">至少幾個＋塞滿</button></div></div>
-    <div id="modeHelp" class="mut" style="font-size:12.5px;margin-top:6px"></div></div>
    <div id="parts"></div>
   </div>
  </div>
@@ -89,7 +85,8 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
 </div>
    <div class="mut" style="font-size:12px;margin-top:4px" id="spHint"></div>
    <div class="row" style="margin-top:10px"><button class="acc" id="go" title="勾「比較」的板材全部排排看，自動顯示最好的那種">▶ 排版</button>
-    <label class="row" title="排成整齊的格子（同方向、行列對齊），可能少放幾個，但比較好加工、報價比較低"><input type="checkbox" id="neat">整齊排列</label></div>
+    <div class="f" style="min-width:250px;flex:1;max-width:360px" title="越整齊可能放得越少，但比較好加工、報價比較低"><div id="neatLbl" class="neatLbl"><span>塞滿</span><span>整齊</span><span>更整齊</span><span>最整齊</span></div>
+     <input type="range" id="neat" min="0" max="3" step="1" style="width:100%;accent-color:var(--cy)"><span class="mut" id="neatHelp" style="font-size:11.5px"></span></div></div>
   </div>
   <div class="card" id="out" hidden></div>
  </div>

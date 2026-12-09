@@ -83,6 +83,8 @@ ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 &&
   const q = { id: 't', name: 'T', outer: [[0, 0], [60, 0], [60, 20], [0, 20]], rots: [90] }, sh = { L: 300, W: 200, border: 5 };
   for (const tr of [false, 'only']) { const r = N.nest([q], sh, { spacing: 3, mode: 'fill', res: 0.5, transpose: tr }); ok(`只勾 90°（${tr ? '一行一行' : '一列一列'}）：全部 90°`, r.total > 0 && r.placements.every(p => p.rot === 90) && N.verify([q], r.placements, 3).overlap === 0, `${r.total} 個`) }
 }
+// 整齊排列＋只有一種零件＋一套一套：套數要對（之前是 0）
+{ const q = { id: 'b', name: 'B', outer: P.outer, ratio: 1, rots: [0] }; const r = N.nest([q], { L: 400, W: 300, border: 5 }, { spacing: 3, mode: 'ratio', res: 0.5, neat: true, neatLevel: 2 }); ok('整齊＋一種零件：套數＝個數', r.sets === r.total && r.total > 0, `${r.sets} 套`) }
 const plan = N.planOrder([{ name: '大', cap: 800, area: 720000 }, { name: '中', cap: 334, area: 300000 }, { name: '小', cap: 120, area: 120000 }], 1000);
 ok('訂單 1000 個：最省是 中×3（多 2 個）', plan[0].use.length === 1 && plan[0].use[0].name === '中' && plan[0].use[0].k === 3 && plan[0].extra === 2, plan[0].use.map(u => u.name + '×' + u.k).join('+'));
 ok('訂單：大×2（浪費 600）排在後面', plan.findIndex(p => p.use.length === 1 && p.use[0].name === '大') > 0);
