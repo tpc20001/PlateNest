@@ -196,6 +196,13 @@
 - V0.0.21：手機連線拿掉「關閉手機連線」。
 - V0.0.22：`#split`（#wrap 改成 `var(--lw) 14px 1fr`，LS leftW，260～70%，雙擊恢復；手機寬度隱藏）；`#sbGrip` 板材表下緣拉桿（`dragBar()` pointer capture，`sheetsRowsH(n)`，最少 3、預設 5、最多全部，LS sheetsH，雙擊恢復）；拿掉 sheetsLock／sbLock／CSS resize。調整角度／翻面位置使用者說不動。
 
+## 3b-20. V0.0.23：網頁版（GitHub Pages）
+- 使用者要一個「大家都能用、不經過電腦、檔案不互通」的介面；只要第一頁的排版，不要訂單。
+- `build/make_site.py <out>`：複製 web＋core，index.html 把 sync.js 換成 `window.PN_WEB = 1`、拿掉 remote.js、刪 update.json。
+- `.github/workflows/pages.yml`：push main（web/core）→ 測試 → make_site → deploy-pages。網址 https://tpc20001.github.io/PlateNest/（Pages build_type=workflow）。
+- app.js `WEB`：隱藏分頁、storeGet/storeSet 不打 /api、最下面 ⬇ 下載 PDF／DXF（layoutPdf／layoutDxf）取代轉出。log.js 網頁版不送 /api/log。設定存各自瀏覽器 localStorage。
+- 手機（<860px）本來就是一欄：零件 → 板材 → 結果。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

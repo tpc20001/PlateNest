@@ -1,6 +1,7 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.22';
+const VERSION = '0.0.23';
+const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -337,7 +338,8 @@ function drawOut(keepFocus) {
      <div id="edgeRes"></div>
      <div id="prev" style="margin-top:6px">${svgLayout(r, sheet, use)}</div>`;
     h = h.includes('<!--RES-->') ? h.replace('<!--RES-->', res) : res + h;
-    h += `<div class="exBig"><button class="acc" id="exOne">📤 轉出</button><div class="mut" style="font-size:12.5px">確認板材 → 估時間、估價 → 存進「訂單」（DXF、PDF 在那邊下載）</div><div id="exDone"></div></div>`;
+    h += WEB ? `<div class="exBig"><div class="row" style="justify-content:center;gap:10px"><button class="acc" id="dlPdf">⬇ 下載 PDF</button><button class="acc" id="dlDxf">⬇ 下載 DXF</button></div><div class="mut" style="font-size:12.5px">PDF：排版圖（可以列印、傳給廠商）　DXF：給 CAM 用</div></div>`
+      : `<div class="exBig"><button class="acc" id="exOne">📤 轉出</button><div class="mut" style="font-size:12.5px">確認板材 → 估時間、估價 → 存進「訂單」（DXF、PDF 在那邊下載）</div><div id="exDone"></div></div>`;
   }
   o.innerHTML = h;
   $$('tr[data-sn]', o).forEach(tr => {
@@ -348,6 +350,13 @@ function drawOut(keepFocus) {
     tr.onpointerup = tr.onpointercancel = tr.onpointermove = () => clearTimeout(lp);
   });
   const plansC = () => (S.lastPlans || []).slice(0, 5).map((p, i) => ({ label: (i ? `方案 ${i + 1}` : '⭐ 方案 1') + `（${p.sheets} 片）`, use: p.use.map(x => ({ name: x.name, k: x.k, cap: x.cap })) }));
+  if ($('#dlDxf')) {
+    $('#dlDxf').onclick = () => { dl(layoutDxf(), `${fname()}.dxf`, 'application/dxf'); L('網頁版：下載 DXF') };
+    $('#dlPdf').onclick = async () => { const b = $('#dlPdf'); b.disabled = true; b.textContent = '⏳ 產生 PDF…';
+      try { const raw = atob(await layoutPdf(S.result, { name: 'PlateNest', cust: '', date: nowStr() })), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })); a.download = fname() + '.pdf'; a.click(); L('網頁版：下載 PDF') } catch (e) { alert('PDF 產生失敗：' + e.message) }
+      b.disabled = false; b.textContent = '⬇ 下載 PDF' };
+  }
   if ($('#exOne')) $('#exOne').onclick = () => {
     const { r, sheet } = S.result, per = S.cmpUnit === '套' ? r.sets : r.total, need = S.cmpNeed || 0;
     exportDlg([{ label: `${sheet.name}`, use: [{ name: sheet.name, k: need > 0 && per ? Math.ceil(need / per) : 1, cap: per }] }, ...plansC()]);
@@ -626,11 +635,11 @@ function drawSetMore() {
 }
 /* ------------------------------------------------------------ 存檔（電腦上的 store；沒有電腦時存在這個瀏覽器） */
 async function storeGet(name, def) {
-  if (location.protocol.startsWith('http')) { try { const r = await fetch('/api/store/' + name, { cache: 'no-store' }); if (r.ok) { const j = await r.json(); return j == null ? def : j } } catch (e) { } }
+  if (!WEB && location.protocol.startsWith('http')) { try { const r = await fetch('/api/store/' + name, { cache: 'no-store' }); if (r.ok) { const j = await r.json(); return j == null ? def : j } } catch (e) { } }
   return LS.get('store_' + name, def);
 }
 async function storeSet(name, v) {
-  if (location.protocol.startsWith('http')) { try { const r = await fetch('/api/store/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }); if (r.ok) return } catch (e) { } }
+  if (!WEB && location.protocol.startsWith('http')) { try { const r = await fetch('/api/store/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }); if (r.ok) return } catch (e) { } }
   try { localStorage.setItem('app_store_' + name, JSON.stringify(v)) } catch (e) { }
 }
 
@@ -751,5 +760,6 @@ async function drawHistory() {
   spinify($('#histBody'));
 }
 storeGet('history', []).then(h => { HIST = h || [] });
+if (WEB) { const t = $('#tabs'); if (t) t.style.display = 'none'; try { sessionStorage.removeItem('pn_page') } catch (e) { } }
 fixCur(); drawSheets();
 try { const pg = sessionStorage.getItem('pn_page'); if (pg && $('#' + pg)) showPage(pg) } catch (e) { }

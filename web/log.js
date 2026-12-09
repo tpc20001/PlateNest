@@ -3,7 +3,7 @@
    有電腦伺服器時存到電腦 %APPDATA%\PlateNest\LOG\日期.log（手機的也存在電腦上）；右上「📜 LOG」下載成 .txt 傳給 Claude。 */
 (function () {
   const lines = [], q = []; let t = 0;
-  const http = location.protocol.startsWith('http');
+  const http = location.protocol.startsWith('http') && !window.PN_WEB;   // 網頁版：只留在這個瀏覽器，不送出去
   const ts = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}` };
   function flush() {
     clearTimeout(t); if (!http || !q.length) return Promise.resolve();

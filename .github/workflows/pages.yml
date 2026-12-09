@@ -1,0 +1,30 @@
+# 網頁版：push main（web／core 有改）→ 做成網頁放到 GitHub Pages
+# 網址：https://tpc20001.github.io/PlateNest/
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'core/**', 'build/make_site.py', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node tests/run_tests.js
+      - run: python3 build/make_site.py _site
+      - uses: actions/configure-pages@v5
+        with: { enablement: true }
+        continue-on-error: true
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: d
+        uses: actions/deploy-pages@v4
