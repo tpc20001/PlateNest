@@ -47,14 +47,33 @@ jobs:
           Start-Sleep 2; Get-Process PlateNest, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not $ok) { Write-Error 'EXE 開不起來'; exit 1 }
           Write-Host "EXE OK：V$($r.version)"; exit 0
+      - name: 做程式包（熱更新用）和 update.json
+        if: steps.v.outputs.skip == '0'
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.v.outputs.ver }}'
+          $shell = [int]((Select-String -Path build/nestapp.py -Pattern 'SHELL_VERSION\s*=\s*(\d+)').Matches[0].Groups[1].Value)
+          $pk = 'pkg'; if (Test-Path $pk) { Remove-Item $pk -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "$pk/web/core" | Out-Null
+          Copy-Item web/* "$pk/web" -Recurse -Force; Copy-Item core/*.js "$pk/web/core" -Force
+          [IO.File]::WriteAllText("$pk/pkg.json", (@{ version = $ver; shell = $shell } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+          $zip = "PlateNest_app_V$ver.zip"; Compress-Archive -Path "$pk/*" -DestinationPath $zip -Force
+          $j = Get-Content web/CHANGELOG.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $e = $j | Where-Object { $_.version -eq $ver } | Select-Object -First 1
+          $items = if ($e) { @($e.items) } else { @("V$ver") }
+          $base = "https://github.com/${{ github.repository }}/releases/download/v$ver"
+          $u = [ordered]@{ version = $ver; shell = $shell
+            app = [ordered]@{ url = "$base/$zip"; sha256 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() }
+            exe = [ordered]@{ url = "$base/PlateNest.exe"; sha256 = (Get-FileHash PlateNest.exe -Algorithm SHA256).Hash.ToLower() }
+            notes = $items }
+          [IO.File]::WriteAllText("update.json", ($u | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
+          Set-Content -Path notes.md -Value (($items | ForEach-Object { "- $_" }) -join "`n") -Encoding UTF8
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+        id: pk
       - name: 發 Release
         if: steps.v.outputs.skip == '0'
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           $ver = '${{ steps.v.outputs.ver }}'
-          $j = Get-Content web/CHANGELOG.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          $e = $j | Where-Object { $_.version -eq $ver } | Select-Object -First 1
-          $notes = if ($e) { ($e.items | ForEach-Object { "- $_" }) -join "`n" } else { "V$ver" }
-          Set-Content -Path notes.md -Value $notes -Encoding UTF8
-          gh release create "v$ver" PlateNest.exe --title "PlateNest V$ver" --notes-file notes.md
+          gh release create "v$ver" PlateNest.exe "${{ steps.pk.outputs.zip }}" update.json --title "PlateNest V$ver" --notes-file notes.md --latest

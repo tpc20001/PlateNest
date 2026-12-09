@@ -7,13 +7,17 @@ V0.0.02 起：
 - 自動更新：去 GitHub Releases 找新版 PlateNest.exe → 下載 → 換掉自己 → 重新開。
 - 電腦視窗和手機都關掉 20 秒後，程式自己結束（設定「常駐」就不結束，用畫面上的「結束程式」關）。
 """
-import os, sys, re, json, time, threading, subprocess, webbrowser, socket, ipaddress, urllib.request, tempfile
+import os, sys, re, json, time, threading, ssl, hashlib, shutil, zipfile, subprocess, webbrowser, socket, ipaddress, urllib.request, urllib.parse, urllib.error, tempfile
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
 PORT = 8491
 HTTPS_PORT = PORT + 1000   # Tailscale 上 PlateNest 自己的 HTTPS 埠（照 VideoSift 規則：本機埠＋1000）。絕不碰 443（TikLive 在用），也不跑 serve reset
-WEB = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent)) / 'web'
+SHELL_VERSION = 2          # 外殼版本：外殼（這個 .py）有改、而且舊外殼跑不動新程式時才加一 → 那次更新才換 EXE；平常只熱更新 web/
+BASE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent))
+BUNDLED = BASE / 'web'     # EXE 裡面帶的程式
+WEB = BUNDLED              # 現在用的程式（熱更新後會指到 %APPDATA%\PlateNest\app\<版本>\web）
+CACERT = BASE / 'cacert_pem.txt' if (BASE / 'cacert_pem.txt').exists() else Path(__file__).resolve().parent / 'cacert_pem.txt'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 FROZEN = bool(getattr(sys, 'frozen', False))
 EXE = Path(sys.executable) if FROZEN else None
@@ -34,23 +38,42 @@ def log(*a):
     except Exception: pass
 
 
-def read_version():
+def read_version(web=None):
     try:
-        m = re.search(r"VERSION\s*=\s*'([\d.]+)'", (WEB / 'app.js').read_text(encoding='utf-8'))
+        m = re.search(r"VERSION\s*=\s*'([\d.]+)'", ((web or WEB) / 'app.js').read_text(encoding='utf-8'))
         return m.group(1) if m else '0.0.00'
     except Exception: return '0.0.00'
 
 
+APPS = DATA / 'app'
+APPS.mkdir(exist_ok=True)
+
+
+def pick_web():
+    """EXE 裡帶的程式，和熱更新下載的程式，用版本最新、而且這個外殼跑得動的那一份"""
+    best, bv = BUNDLED, vtuple(read_version(BUNDLED))
+    for d in APPS.glob('*/web'):
+        try:
+            pkg = json.loads((d.parent / 'pkg.json').read_text(encoding='utf-8'))
+            if int(pkg.get('shell', 99)) > SHELL_VERSION or not (d / 'index.html').exists(): continue
+            v = vtuple(read_version(d))
+            if v > bv: best, bv = d, v
+        except Exception: continue
+    return best
+
+
+def vtuple(v): return tuple(int(x) for x in re.findall(r'\d+', v or '0')) or (0,)
+
+
+WEB = pick_web()
 VERSION = read_version()
 DEFAULT_REPO, EDITION = '', 'dev'
 try:
-    _u = json.loads((WEB / 'update.json').read_text(encoding='utf-8'))
+    _u = json.loads((BUNDLED / 'update.json').read_text(encoding='utf-8'))
     DEFAULT_REPO, EDITION = _u.get('repo', ''), _u.get('edition', 'dev')
 except Exception: pass
 REMOTE = EDITION != 'customer'      # 客戶正式版（V1.0.0 之後）：不開放手機連線、不找 Tailscale
 
-
-def vtuple(v): return tuple(int(x) for x in re.findall(r'\d+', v or '0'))
 
 
 # ------------------------------------------------------------------ 設定（電腦、手機共用）
@@ -61,6 +84,15 @@ def load_settings():
 
 def save_settings(d):
     tmp = SETTINGS.with_suffix('.tmp'); tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(tmp, SETTINGS)
+
+
+STORE = DATA / 'store'
+STORE.mkdir(exist_ok=True)
+
+
+def store_file(name):
+    name = urllib.parse.unquote(name)
+    return STORE / (name + '.json') if re.fullmatch(r'[A-Za-z0-9_-]{1,40}', name) else None
 
 
 def sys_opt(k, d=None):
@@ -203,15 +235,51 @@ def ts_startup():
     if sys_opt('serve') and not serve['on']: serve_enable()
 
 
-# ------------------------------------------------------------------ 更新（GitHub Releases）
-upd = {'state': 'idle', 'latest': '', 'notes': '', 'asset': '', 'err': '', 'pct': 0, 'checked': 0}
+# ------------------------------------------------------------------ 更新（GitHub Releases 的 update.json）
+# 平常：熱更新 → 只下載程式包（web/），比對 SHA-256，解壓到 %APPDATA%\PlateNest\app\<版本>，切過去，畫面重新整理（EXE 不用關）
+# 外殼版本變大時：才換整個 EXE（背景 PowerShell，看不到黑框）
+upd = {'state': 'idle', 'latest': '', 'notes': '', 'kind': '', 'err': '', 'pct': 0, 'checked': 0, 'shell': SHELL_VERSION}
+_rel = {}
+_CTX = [None]
 
 
-def gh_open(url, accept='application/vnd.github+json', timeout=15):
-    req = urllib.request.Request(url, headers={'User-Agent': 'PlateNest/' + VERSION, 'Accept': accept})
+def ctx():
+    if _CTX[0] is None:
+        c = ssl.create_default_context()
+        try:
+            if CACERT.exists(): c.load_verify_locations(cafile=str(CACERT))     # 有些 Windows 缺 GitHub 的根憑證
+        except Exception: pass
+        _CTX[0] = c
+    return _CTX[0]
+
+
+def http_get(url, timeout=20):
+    req = urllib.request.Request(url, headers={'User-Agent': 'PlateNest/' + VERSION, 'Accept': 'application/octet-stream, application/json'})
     tok = sys_opt('ghToken')
-    if tok: req.add_header('Authorization', 'Bearer ' + tok)
-    return urllib.request.urlopen(req, timeout=timeout)
+    if tok and 'api.github.com' in url: req.add_header('Authorization', 'Bearer ' + tok)
+    return urllib.request.urlopen(req, timeout=timeout, context=ctx())
+
+
+def ps_download(url, dest, timeout=300):
+    """最後一招：Windows PowerShell 下載（用 Windows 自己的憑證檢查）"""
+    u = url.replace("'", "''"); o = str(dest).replace("'", "''")
+    cmd = f"$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol='Tls12';Invoke-WebRequest -UseBasicParsing -Uri '{u}' -OutFile '{o}'"
+    r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd], capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+    if r.returncode != 0 or not Path(dest).exists(): raise IOError('PowerShell 下載也失敗：' + (r.stderr or b'').decode('utf-8', 'ignore')[-300:])
+
+
+def download(url, dest):
+    try:
+        r = http_get(url, timeout=60); total = int(r.headers.get('Content-Length') or 0); got = 0
+        with open(dest, 'wb') as f:
+            while True:
+                b = r.read(1 << 16)
+                if not b: break
+                f.write(b); got += len(b)
+                if total: upd['pct'] = int(got * 100 / total)
+    except (ssl.SSLError, urllib.error.URLError) as e:
+        if os.name != 'nt' or isinstance(e, urllib.error.HTTPError): raise
+        log('download fallback powershell', e); ps_download(url, dest)
 
 
 def check_update():
@@ -220,41 +288,54 @@ def check_update():
         upd.update(state='norepo', err='還沒設定 GitHub 更新來源'); return upd
     upd.update(state='checking', err='')
     try:
-        j = json.loads(gh_open(f'https://api.github.com/repos/{repo}/releases/latest').read().decode('utf-8'))
-        tag = (j.get('tag_name') or '').lstrip('vV')
-        asset = next((a for a in j.get('assets', []) if a.get('name', '').lower() == 'platenest.exe'), None)
-        upd.update(latest=tag, notes=j.get('body') or '', asset=(asset or {}).get('url', ''), checked=time.time())
-        if vtuple(tag) > vtuple(VERSION) and asset: upd['state'] = 'newer'
-        elif vtuple(tag) > vtuple(VERSION): upd.update(state='error', err=f'V{tag} 還沒有 PlateNest.exe（可能還在打包，等幾分鐘）')
-        else: upd['state'] = 'latest'
+        j = json.loads(http_get(f'https://github.com/{repo}/releases/latest/download/update.json').read().decode('utf-8-sig'))
+        _rel.clear(); _rel.update(j)
+        nt = j.get('notes') or []; nt = [nt] if isinstance(nt, str) else nt
+        kind = 'exe' if int(j.get('shell', 1)) > SHELL_VERSION else 'hot'
+        upd.update(latest=j.get('version', ''), notes='\n'.join(map(str, nt)), kind=kind, checked=time.time())
+        upd['state'] = 'newer' if vtuple(j.get('version')) > vtuple(VERSION) else 'latest'
     except urllib.error.HTTPError as e:
-        upd.update(state='error', err='GitHub 找不到這個 repo 或還沒有發版（%d）' % e.code if e.code == 404 else f'GitHub 回應 {e.code}')
+        upd.update(state='error', err='GitHub 上最新版還沒有 update.json（可能還在打包，等幾分鐘）' if e.code == 404 else f'GitHub 回應 {e.code}')
     except Exception as e:
         upd.update(state='error', err=f'連不到 GitHub：{e}')
-    log('check', upd['state'], upd['latest'], upd['err'])
+    log('check', upd['state'], upd['latest'], upd.get('kind'), upd['err'])
     return upd
 
 
-def apply_update():
-    if not FROZEN: upd.update(state='error', err='原始碼執行中，不能自己更新（要用 EXE）'); return
-    if upd['state'] != 'newer': return
-    upd.update(state='downloading', pct=0)
-    try:
-        new = EXE.with_name(EXE.stem + '.new.exe')
-        r = gh_open(upd['asset'], accept='application/octet-stream', timeout=60)
-        total = int(r.headers.get('Content-Length') or 0); got = 0
-        with open(new, 'wb') as f:
-            while True:
-                b = r.read(1 << 16)
-                if not b: break
-                f.write(b); got += len(b)
-                if total: upd['pct'] = int(got * 100 / total)
-        if got < 1_000_000: raise RuntimeError('下載的檔案太小，可能不完整')
-        pid, ppid = os.getpid(), os.getppid()        # 單一檔案 EXE 其實是兩個程式（外層解壓的＋裡面的 Python），兩個都要等
-        q = lambda x: str(x).replace("'", "''")
-        ps1 = Path(tempfile.gettempdir()) / f'{EXE.stem}_update.ps1'
-        logf = LOGDIR / time.strftime('%Y-%m-%d.log')
-        ps1.write_text(f"""$ErrorActionPreference = 'Continue'
+def sha_ok(path, want):
+    return not want or hashlib.sha256(Path(path).read_bytes()).hexdigest().lower() == str(want).lower()
+
+
+def hot_update():
+    global WEB, VERSION
+    a = _rel.get('app') or {}
+    if not a.get('url'): raise RuntimeError('update.json 沒有程式包')
+    ver = _rel['version']; tmpz = Path(tempfile.gettempdir()) / f'PlateNest_app_{ver}.zip'
+    download(a['url'], tmpz)
+    if not sha_ok(tmpz, a.get('sha256')): tmpz.unlink(missing_ok=True); raise RuntimeError('下載的程式包不完整（SHA-256 不對）')
+    dst = APPS / ver; tmp = APPS / (ver + '.tmp')
+    shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+    with zipfile.ZipFile(tmpz) as z: z.extractall(tmp)
+    if not (tmp / 'web' / 'index.html').exists() or read_version(tmp / 'web') != ver: raise RuntimeError('程式包內容不對')
+    shutil.rmtree(dst, ignore_errors=True); tmp.rename(dst); tmpz.unlink(missing_ok=True)
+    WEB, VERSION = dst / 'web', ver
+    upd.update(state='done', pct=100); log('hot update →', ver)
+    keep = {dst.name}                        # 留現在和上一版，其他舊的刪掉
+    olds = sorted([d for d in APPS.iterdir() if d.is_dir() and d.name not in keep and not d.name.endswith('.tmp')], key=lambda d: vtuple(d.name))
+    for d in olds[:-1]: shutil.rmtree(d, ignore_errors=True)
+
+
+def exe_update():
+    if not FROZEN: raise RuntimeError('原始碼執行中，不能換 EXE')
+    e = _rel.get('exe') or {}
+    new = EXE.with_name(EXE.stem + '.new.exe')
+    download(e['url'], new)
+    if not sha_ok(new, e.get('sha256')): new.unlink(missing_ok=True); raise RuntimeError('下載的 EXE 不完整（SHA-256 不對）')
+    pid, ppid = os.getpid(), os.getppid()        # 單一檔案 EXE 其實是兩個程式（外層解壓的＋裡面的 Python），兩個都要等
+    q = lambda x: str(x).replace("'", "''")
+    ps1 = Path(tempfile.gettempdir()) / f'{EXE.stem}_update.ps1'
+    logf = LOGDIR / time.strftime('%Y-%m-%d.log')
+    ps1.write_text(f"""$ErrorActionPreference = 'Continue'
 function W($m) {{ try {{ Add-Content -LiteralPath '{q(logf)}' -Value ((Get-Date -Format 'HH:mm:ss') + ' [更新] ' + $m) -Encoding UTF8 }} catch {{}} }}
 W '開始：等舊版關掉'
 $exe = '{q(EXE)}'
@@ -268,12 +349,20 @@ if ($ok) {{ W '換好了，重新打開' }} else {{ W ('換不了（檔案被鎖
 Start-Process -FilePath $exe -ArgumentList '--reuse'
 Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 """, encoding='utf-8-sig')
-        subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', str(ps1)],
-                         creationflags=NO_WINDOW | 0x00000200, close_fds=True)     # 沒有黑框；CREATE_NEW_PROCESS_GROUP
-        upd['state'] = 'restarting'; log('update → restart', upd['latest'])
-        threading.Timer(1.0, lambda: os._exit(0)).start()
+    subprocess.Popen(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', str(ps1)],
+                     creationflags=NO_WINDOW | 0x00000200, close_fds=True)     # 沒有黑框；CREATE_NEW_PROCESS_GROUP
+    upd['state'] = 'restarting'; log('exe update → restart', _rel.get('version'))
+    threading.Timer(1.0, lambda: os._exit(0)).start()
+
+
+def apply_update():
+    if upd['state'] != 'newer': return
+    upd.update(state='downloading', pct=0)
+    try:
+        if upd.get('kind') == 'exe': exe_update()
+        else: hot_update()
     except Exception as e:
-        upd.update(state='error', err=f'下載失敗：{e}'); log('update fail', e)
+        upd.update(state='error', err=f'更新失敗：{e}'); log('update fail', e)
 
 
 # ------------------------------------------------------------------ 網頁伺服器
@@ -326,6 +415,11 @@ class H(SimpleHTTPRequestHandler):
         if p == '/api/settings':
             d = load_settings(); d.pop('_sys', None); return self.js(d)
         if p == '/api/update': return self.js(upd)
+        if p.startswith('/api/store/'):            # 通用存檔區（歷史訂單…）：新功能用這個，就不用改外殼、可以熱更新
+            f = store_file(p[11:])
+            if not f: return self.js({'err': 'bad name'}, 400)
+            try: return self.js(json.loads(f.read_text(encoding='utf-8')))
+            except Exception: return self.js(None)
         if p == '/api/log/export':                 # 最近 7 天的 LOG＋程式 LOG → 一個文字檔
             parts = []
             for f in sorted(LOGDIR.glob('*.log'))[-7:]: parts.append(f'===== {f.name} =====\r\n' + f.read_text(encoding='utf-8', errors='replace'))
@@ -354,6 +448,15 @@ class H(SimpleHTTPRequestHandler):
                     for k in ('ghToken', 'allowLan'):
                         if k in b: s[k] = b[k]
                 save_settings(d)
+            return self.js({'ok': True})
+        if p.startswith('/api/store/'):
+            f = store_file(p[11:])
+            if not f: return self.js({'err': 'bad name'}, 400)
+            with lock:
+                if f.exists():                      # 寫之前留一份備份（每天一份）
+                    bk = f.with_name(f.stem + time.strftime('.%Y%m%d') + '.bak')
+                    if not bk.exists(): shutil.copy2(f, bk)
+                tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(tmp, f)
             return self.js({'ok': True})
         if p == '/api/log':
             who = 'PC' if self.is_local() else '手機 ' + self.who()

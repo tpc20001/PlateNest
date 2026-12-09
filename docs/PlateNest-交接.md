@@ -1,7 +1,7 @@
 # PlateNest 板材排版 — 交接文件（給新對話）
 
 > 這份是在「3D STEP 討論版」那個對話裡做的前期準備。新對話請先看這份。
-> 原始碼：`PlateNest_Kit_V0.0.08.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
+> 原始碼：`PlateNest_Kit_V0.0.09.zip`；GitHub：tpc20001/PlateNest（push main → Actions 自動發 Release）（解壓縮後點 `BUILD_EXE.bat`，桌面會出現一個 `PlateNest.exe`）。
 
 ## 1. 這套軟體要做什麼
 - 只負責**排版**：把零件（STEP 或 DXF）放進一塊或好幾種長方形板材，算出一片最多放幾個、怎麼放最省料。
@@ -124,6 +124,22 @@
 - STEP 拿掉 Pocket 過濾（使用者：小於 3 mm 的不見了；圖案要原封不動，只用外框排）。
 - 自動更新：V0.0.05→06 一樣卡黑框（舊版的 bat）；V0.0.07 起是新的 PowerShell 版本，07→08 才會用到新的。使用者推測跟平板連線有關（應該不是）；他說平板停在舊版也沒關係。
 - 起手包 Example（tpc20001/Example）雲端打包＋試開 EXE＋update.json 都成功。
+
+## 3b-8. V0.0.09：熱更新（使用者很討厭換外殼）
+- `build/nestapp.py` 的 **`SHELL_VERSION`**（現在 2）。**改了 nestapp.py 而且舊外殼跑不動新程式時才加一** → 那次才換 EXE；平常只熱更新。
+- Release 檔案：`PlateNest.exe`、`PlateNest_app_V<版本>.zip`（web/＋core＋pkg.json {version, shell}）、`update.json` {version, shell, app{url,sha256}, exe{url,sha256}, notes}。
+- 外殼讀 `releases/latest/download/update.json`；shell ≤ 自己 → 下載程式包 → SHA-256 → 解壓到 `%APPDATA%\PlateNest\app\<版本>` → 切換 WEB（不重開）→ 畫面倒數 3 秒重新整理。開機時 `pick_web()` 選最新、外殼跑得動的那份。留現在＋上一版。
+- V0.0.07／08 的舊外殼還是用 API 找 `PlateNest.exe`（還有發）→ 換一次 EXE 到 V0.0.09 之後就都是熱更新。
+- **通用存檔區** `/api/store/<名稱>`（GET／POST JSON，`%APPDATA%\PlateNest\store\`，每天留一份 .bak）：歷史訂單、加工設定都用它 → 不用改外殼。
+- 分頁：排版報價／歷史訂單／設定。設定＝板材庫存完整表（hide＝第一頁不顯示、不比較）。第一頁拿掉單價。
+- 📏 調整外圍試試：結果左上，按了才算（使用者：預設 5 mm，背景不要算 3 mm）。
+- 💬 建議最多 3 條；比較表照樣全部列。
+
+## 3b-9. 下一版 V0.0.10（使用者已經交代，還沒做）
+- **加工時間估算**：同一把刀沿外框＋孔切（Contour），路徑長／進給＋下刀時間；設定頁填刀具、進給、每刀深度、下刀時間。
+- **📤 轉出**：再確認一次板材選擇（可以調）→ 估價（資料不夠顯示「—」，夠了顯示範圍，越來越窄）→ 存進歷史。
+- **歷史訂單**：之後回填廠商實際報價、實際用了幾張板材（廠商可能說要 6 張）→ 每筆拿來修正「時間→價錢」的換算（滾動調整、資料越多越準）。
+- 用 `/api/store/history`（熱更新就能上，不用換外殼）。
 
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。

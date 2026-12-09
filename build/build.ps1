@@ -48,7 +48,7 @@ if ($Edition) { $u.edition = $Edition }
 [IO.File]::WriteAllText($uj, ($u | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 Write-Host ('  repo=' + $u.repo + '  edition=' + $u.edition)
 & $venvPy -m PyInstaller --noconfirm --clean --onefile --windowed --name PlateNest --icon (Join-Path $kit 'PlateNest.ico') `
-    --add-data ($stage + ';web') --distpath (Join-Path $work 'dist') --workpath (Join-Path $work 'build') --specpath $work `
+    --add-data ($stage + ';web') --add-data ((Join-Path $kit 'build\cacert_pem.txt') + ';.') --distpath (Join-Path $work 'dist') --workpath (Join-Path $work 'build') --specpath $work `
     (Join-Path $kit 'build\nestapp.py')
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 $exe = Join-Path $work 'dist\PlateNest.exe'

@@ -33,7 +33,7 @@
   }
   function upText() {
     if (!up) return '';
-    return { idle: '', checking: '檢查中…', norepo: '還沒設定 GitHub 更新來源', latest: `已經是最新版（GitHub：V${esc(up.latest)}）`, newer: `🆕 有新版 V${esc(up.latest)}`,
+    return { idle: '', checking: '檢查中…', norepo: '還沒設定 GitHub 更新來源', latest: `已經是最新版（GitHub：V${esc(up.latest)}）`, newer: `🆕 有新版 V${esc(up.latest)}${up.kind === 'exe' ? '（這次要換外殼，會重開一次）' : '（熱更新，不用重開）'}`, done: '更新好了，重新整理中…',
       downloading: `下載新版中… ${up.pct}%`, restarting: '重新開啟中…', error: '⚠ ' + esc(up.err) }[up.state] || up.state;
   }
   function draw() {
@@ -87,10 +87,26 @@
     if ($('#rmKeep')) $('#rmKeep').onchange = e => api('/api/sys', { keep: e.target.checked }).then(refresh);
     if ($('#rmQuit')) $('#rmQuit').onclick = () => { if (confirm('結束 PlateNest？（手機也會斷線）')) api('/api/quit', {}).then(() => { document.body.innerHTML = '<p style="padding:30px">PlateNest 已結束，可以關掉這個視窗。</p>'; try { window.close() } catch (e) { } }) };
   }
+  /** 更新：整個畫面變暗，中間「更新中」倒數 3 秒；好了就重新整理，還沒好就「請稍候」 */
+  let ov = null;
+  function overlay(msg, sub) {
+    if (!ov) { ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:100;background:#000b;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(2px)'; document.body.appendChild(ov) }
+    ov.innerHTML = `<div style="background:var(--card);border:1px solid var(--bd2);border-radius:18px;padding:26px 34px;text-align:center;min-width:240px"><div style="font-size:18px;font-weight:700">🔄 ${msg}</div><div style="font-size:46px;font-weight:800;margin-top:6px">${sub}</div></div>`;
+  }
   async function doApply() {
     if (applying) return; applying = true; applied = true;
-    await api('/api/update/apply', {});
-    const t = setInterval(async () => { try { up = await api('/api/update'); draw(); if (up.state === 'error') { clearInterval(t); applying = false } } catch (e) { clearInterval(t) } }, 700);
+    await api('/api/update/apply', {}).catch(() => { });
+    const t0 = Date.now(); window.LOGX && LOGX.add(`更新：V${info && info.version} → V${up && up.latest}（${up && up.kind === 'exe' ? '換外殼' : '熱更新'}）`);
+    const tick = async () => {
+      const left = 3 - Math.floor((Date.now() - t0) / 1000);
+      try { up = await api('/api/update') } catch (e) { }                 // 換外殼時會連不到（程式在重開），心跳那邊會負責重新整理
+      if (up && up.state === 'error') { if (ov) { ov.remove(); ov = null } applying = false; draw(); alert('更新失敗：' + up.err); return }
+      if (left > 0) overlay('更新中', left);
+      else if (up && up.state === 'done') { overlay('更新好了', '✓'); setTimeout(() => location.reload(), 400); return }
+      else overlay('更新中', `<span style="font-size:20px">請稍候…${up && up.pct ? ' ' + up.pct + '%' : ''}</span>`);
+      setTimeout(tick, 500);
+    };
+    tick();
   }
   async function refresh() { try { info = await api('/api/info'); draw() } catch (e) { } }
 
@@ -102,7 +118,7 @@
       if (info && p.version !== info.version) location.reload();
     } catch (e) {
       offline++;
-      if (offline >= 2) { banner.style.display = 'block'; banner.textContent = applied || (up && up.state === 'restarting') ? '⏳ 正在換成新版，好了會自動重新整理…' : '⚠ 連不到電腦上的 PlateNest（電腦關了、睡著了，或 Tailscale 斷了）。會自動重試。' }
+      if (offline >= 2) { banner.style.display = 'block'; banner.textContent = applied || (up && up.state === 'restarting') ? '⏳ 正在換成新版（重開中），好了會自動重新整理…' : '⚠ 連不到電腦上的 PlateNest（電腦關了、睡著了，或 Tailscale 斷了）。會自動重試。' }
     }
   }, 3000);
 

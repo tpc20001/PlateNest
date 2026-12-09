@@ -14,6 +14,8 @@
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 "Yu Gothic UI","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
 header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--bd);background:var(--side)}
 header b{font-size:17px;color:var(--tx2)}header small{color:var(--sub)}
+#tabs button{padding:6px 12px}.page{padding:14px}.page[hidden]{display:none!important}#pgHist,#pgSet{max-width:1200px;margin:0 auto}
+#setSheets input{min-width:0}
 #wrap{display:grid;grid-template-columns:minmax(360px,460px) 1fr;gap:14px;padding:14px;height:calc(100% - 56px)}
 .col{overflow:auto;padding-bottom:60px;min-width:0}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
@@ -55,8 +57,15 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
 </head>
 <body>
 <header><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#151c26"/><path d="M5 7h10v6h-4v6h4v6H5z" fill="#c4cdd8"/><path d="M27 25H17v-6h4v-6h-4V7h10z" fill="#43d9ff"/></svg>
-<div><b>PlateNest</b> <small>板材排版 V<span id="ver"></span></small></div><span id="busy">⏳ 計算中…</span></header>
-<div id="wrap">
+<div><b>PlateNest</b> <small>板材排版 V<span id="ver"></span></small></div>
+<nav class="seg" id="tabs" style="margin-left:10px"><button data-pg="wrap" class="on">🧩 排版報價</button><button data-pg="pgHist">📜 歷史訂單</button><button data-pg="pgSet">⚙ 設定</button></nav>
+<span id="busy">⏳ 計算中…</span></header>
+<div id="pgHist" class="page" hidden><div class="card"><h2>📜 歷史訂單</h2><div id="histBody"></div></div></div>
+<div id="pgSet" class="page" hidden><div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 板材庫存</h2><div class="row" style="gap:6px"><button class="sm" id="setAdd">＋ 板材</button></div></div>
+ <div class="mut" style="font-size:12.5px;margin:4px 0 8px">這裡是完整的板材資料。「第一頁顯示」取消的板材不會出現在排版頁、也不會拿來比較（用不到但想留紀錄的）。單價只在這裡填。</div>
+ <div style="overflow-x:auto"><table id="setSheets"></table></div></div>
+ <div class="card" id="setMore"></div></div>
+<div id="wrap" class="page">
  <div class="col">
   <div class="card"><h2>🧩 零件</h2>
    <div class="drop" id="drop"><b>📥 拖 STEP／DXF 進來</b><br>或點這裡選檔案（可以一次很多個）<input id="fi" type="file" accept=".step,.stp,.dxf,.STEP,.STP,.DXF" multiple hidden></div>
