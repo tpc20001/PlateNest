@@ -1,0 +1,5 @@
+{
+ "repo": "tpc20001/PlateNest",
+ "edition": "dev",
+ "說明": "repo 填 GitHub 的 帳號/專案名稱，例如 abc123/PlateNest。edition：dev＝開發版（手機可以用 Tailscale 連）；customer＝客戶正式版（只有這台電腦）"
+}

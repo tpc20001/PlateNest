@@ -1,0 +1,49 @@
+# 自動打包：改了程式推上 GitHub（main）→ 讀 web/app.js 的 VERSION →
+# 這一版還沒有 Release 的話，在 Windows 雲端做出 PlateNest.exe，發一個 Release（v0.0.02…）。
+# 電腦上的 PlateNest.exe 會自己發現新版並更新。
+name: Build & Release PlateNest.exe
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', 'web/**', 'build/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: 讀版本號
+        id: v
+        shell: pwsh
+        run: |
+          $m = Select-String -Path web/app.js -Pattern "VERSION\s*=\s*'([\d.]+)'"
+          $ver = $m.Matches[0].Groups[1].Value
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+          gh release view "v$ver" 2>$null
+          if ($LASTEXITCODE -eq 0) { "skip=1" >> $env:GITHUB_OUTPUT; Write-Host "v$ver 已經發過了，跳過" } else { "skip=0" >> $env:GITHUB_OUTPUT }
+          exit 0
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: 測試
+        if: steps.v.outputs.skip == '0'
+        run: node tests/run_tests.js
+      - name: 做 EXE
+        if: steps.v.outputs.skip == '0'
+        shell: pwsh
+        run: ./build/build.ps1 -CI -Repo "${{ github.repository }}"
+      - name: 發 Release
+        if: steps.v.outputs.skip == '0'
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $ver = '${{ steps.v.outputs.ver }}'
+          $j = Get-Content web/CHANGELOG.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $e = $j | Where-Object { $_.version -eq $ver } | Select-Object -First 1
+          $notes = if ($e) { ($e.items | ForEach-Object { "- $_" }) -join "`n" } else { "V$ver" }
+          Set-Content -Path notes.md -Value $notes -Encoding UTF8
+          gh release create "v$ver" PlateNest.exe --title "PlateNest V$ver" --notes-file notes.md

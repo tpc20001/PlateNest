@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<title>PlateNest 板材排版</title>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0e1116;--side:#090c10;--panel:#11161c;--card:#151a21;--input:#0f1419;--btn:#171d26;--btnh:#222b37;--bd:#252c35;--bd2:#2a3340;--tx:#e8ecf2;--tx2:#fff;--sub:#8994a4;--acc:#e51e63;--cy:#43d9ff;--ok:#45d483;--warn:#f0ad4e;--bad:#ff4d6d;--sel:#263342}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 "Yu Gothic UI","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--bd);background:var(--side)}
+header b{font-size:17px;color:var(--tx2)}header small{color:var(--sub)}
+#wrap{display:grid;grid-template-columns:minmax(360px,460px) 1fr;gap:14px;padding:14px;height:calc(100% - 56px)}
+.col{overflow:auto;padding-bottom:60px;min-width:0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 8px;color:var(--tx2)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--sub)}
+input,select{background:var(--input);color:var(--tx);border:1px solid var(--bd2);border-radius:8px;padding:6px 8px;font:inherit;font-size:14px;min-width:0}
+input:disabled{opacity:.35;text-decoration:line-through}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--acc)}
+button{background:var(--btn);border:1px solid var(--bd2);color:var(--tx);border-radius:9px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover{background:var(--btnh)}button.acc{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}button.sm{padding:3px 8px;font-size:12.5px}
+button:disabled{opacity:.4}
+.drop{border:2px dashed var(--bd2);border-radius:12px;padding:18px;text-align:center;color:var(--sub);cursor:pointer}.drop.hot,.drop:hover{border-color:var(--cy);color:var(--tx)}
+.part{display:flex;gap:10px;background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:8px;margin-top:8px}
+.part.off{opacity:.45}.part svg{width:78px;height:62px;flex:none;background:#0b0f14;border-radius:8px}
+.part .i{flex:1;min-width:0}.part .i b{color:var(--tx2);word-break:break-all}.part .i small{color:var(--sub);display:block}
+.part input.n{width:60px;text-align:center}
+.seg{display:inline-flex;border:1px solid var(--bd2);border-radius:9px;overflow:hidden;flex-wrap:wrap}.seg button{border:0;border-radius:0;padding:6px 10px}.seg button.on{background:var(--sel);box-shadow:inset 0 -2px 0 var(--cy);color:#fff}
+.pill{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11.5px;background:#ffffff12;color:var(--sub);margin:2px 4px 0 0}.pill.w{background:#f0ad4e22;color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--bd);padding:5px 6px;text-align:left}th{color:#aeb7c4;background:#191f27}
+td.n{text-align:right;font-variant-numeric:tabular-nums}tr.pick{background:#263342}tr.click{cursor:pointer}tr.click:hover{background:#1b2330}
+#prev svg{width:100%;height:auto;background:#0b0f14;border-radius:10px;display:block}
+.big{font-size:26px;font-weight:800;color:var(--tx2)}.kv{display:flex;gap:18px;flex-wrap:wrap}.kv small{display:block;color:var(--sub);font-size:12px}
+.msg{padding:7px 10px;border-radius:9px;margin:6px 0;font-size:13px}.msg.w{background:#f0ad4e18;border:1px solid #f0ad4e55}.msg.i{background:#2f9bff14;border:1px solid #2f9bff55}
+.mut{color:var(--sub)}#busy{display:none;color:var(--warn)}
+details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
+@media (max-width:860px){#sheets input{width:56px!important}#sheets td:nth-child(2) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto}.col{overflow:visible;padding-bottom:0}}
+</style>
+</head>
+<body>
+<header><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#151c26"/><path d="M5 7h10v6h-4v6h4v6H5z" fill="#c4cdd8"/><path d="M27 25H17v-6h4v-6h-4V7h10z" fill="#43d9ff"/></svg>
+<div><b>PlateNest</b> <small>板材排版 V<span id="ver"></span></small></div><span id="busy">⏳ 計算中…</span></header>
+<div id="wrap">
+ <div class="col">
+  <div class="card"><h2>🧩 零件</h2>
+   <div class="drop" id="drop"><b>📥 拖 STEP／DXF 進來</b><br>或點這裡選檔案（可以一次很多個）<input id="fi" type="file" accept=".step,.stp,.dxf,.STEP,.STP,.DXF" multiple hidden></div>
+   <div class="row" style="margin-top:10px"><span class="mut">數量的算法：</span>
+    <div class="seg" id="mode"><button data-m="qty">指定數量</button><button data-m="ratio">比例</button><button data-m="min">至少＋塞滿</button><button data-m="fill">塞滿</button></div></div>
+   <div id="modeHelp" class="mut" style="font-size:12.5px;margin-top:6px"></div>
+   <div id="parts"></div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="card"><h2>📐 板材</h2>
+   <div style="overflow-x:auto"><table id="sheets"><tr><th></th><th>名稱</th><th>長 X</th><th>寬 Y</th><th>外圍不能用</th><th></th></tr></table></div>
+   <div class="row" style="margin-top:8px"><button id="addSheet">＋ 板材</button>
+    <label class="f">刀具直徑<input id="tool" style="width:70px"></label>
+    <label class="f">零件間距<input id="sp" style="width:70px"></label>
+    <label class="f">精度<select id="res"><option value="0.5">快（0.5）</option><option value="0.25">細（0.25）</option></select></label>
+    <label class="row" style="margin-top:14px"><input type="checkbox" id="pairs">試互扣（兩個一組）</label></div>
+   <div class="mut" style="font-size:12px;margin-top:4px" id="spHint"></div>
+   <div class="row" style="margin-top:10px"><button class="acc" id="go">▶ 排版</button><button id="cmp">⚖ 比較全部板材</button></div>
+  </div>
+  <div class="card" id="out" hidden></div>
+ </div>
+</div>
+<script src="sync.js"></script><script src="core/step2d.js"></script><script src="core/dxf2d.js"></script><script src="core/nest.js"></script><script src="app.js"></script><script src="remote.js"></script>
+</body>
+</html>

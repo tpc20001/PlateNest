@@ -1,0 +1,4 @@
+PlateNest.exe
+*.new.exe
+web/core/
+__pycache__/

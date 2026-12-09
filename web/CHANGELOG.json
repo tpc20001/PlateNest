@@ -1,0 +1,32 @@
+[
+ {
+  "version": "0.0.03",
+  "date": "2026-12-09",
+  "items": [
+   "🆕 手機、平板可以「安裝」成 App：⚙ 裡按「🔒 開啟 HTTPS」→ 用 Tailscale Serve 給一個 https://電腦名.xxx.ts.net/ 網址，Chrome 就能安裝",
+   "🆕 Service Worker：電腦關了時，手機 App 顯示「連不到電腦」頁面，可以再試一次",
+   "🆕 手機上出現「📲 安裝 App」按鈕；512 圖示",
+   "🔒 從手機連進來的，不能改 Token、不能開關 HTTPS、不能結束程式（只有電腦本機可以）",
+   "🔧 GitHub 更新來源預設 tpc20001/PlateNest"
+  ]
+ },
+ {
+  "version": "0.0.02",
+  "date": "2026-12-09",
+  "items": [
+   "🆕 手機連線（開發版）：電腦 EXE 開伺服器，只讓本機和 Tailscale（100.x.x.x）連；手機用 Chrome 打開、加到主畫面當 App，功能和電腦一樣",
+   "🆕 設定共用：板材、刀具、間距存在電腦（%APPDATA%\\PlateNest\\settings.json），電腦和手機同一份",
+   "🆕 自動更新：去 GitHub Releases 找新版 PlateNest.exe → 下載 → 換掉自己 → 重開；⚙ 連線／更新 可以設定來源、關掉自動更新",
+   "🆕 GitHub Actions：推上 main 就在雲端做 EXE、發 Release（照 app.js 的 VERSION）",
+   "🆕 常駐／結束程式；手機斷線提示、更新後自動重新整理",
+   "🔧 手機選檔案不再把 .step 變灰；版本種類 edition（dev／customer），為 V1.0.0 客戶版預留"
+  ]
+ },
+ {
+  "version": "0.0.01",
+  "date": "2026-12-09",
+  "items": [
+   "🆕 前期版本：STEP／DXF 讀取、真實外形排版（互扣）、四種數量算法、比較板材＋外圍試算、Windows 單一 EXE"
+  ]
+ }
+]
