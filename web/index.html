@@ -55,6 +55,8 @@ tr.ban td{opacity:.45;text-decoration:line-through}
 .big{font-size:26px;font-weight:800;color:var(--tx2)}.kv{display:flex;gap:18px;flex-wrap:wrap}.kv small{display:block;color:var(--sub);font-size:12px}
 .msg{padding:7px 10px;border-radius:9px;margin:6px 0;font-size:13px}.msg.w{background:#f0ad4e18;border:1px solid #f0ad4e55}.msg.i{background:#2f9bff14;border:1px solid #2f9bff55}
 .mut{color:var(--sub)}#busy{display:none;color:var(--warn);align-items:center;gap:8px;white-space:nowrap}#busy .bsec{display:inline-block;width:5.5em;font-variant-numeric:tabular-nums}#busy .bmsg{display:inline-block;width:16em;max-width:40vw;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;color:var(--sub)}
+.ord{display:flex;gap:14px;flex-wrap:wrap;border:1px solid var(--bd);border-radius:12px;padding:10px;margin-top:10px;background:var(--panel)}.ordPv{flex:0 0 340px;max-width:100%;display:flex;align-items:center;justify-content:center;min-height:120px}.ordPv svg{width:100%;height:auto;max-height:260px}.ordInfo{flex:1 1 360px;min-width:0}.ordName{font-size:18px;font-weight:700}.ordParts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.ordPart{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:8px;padding:2px 8px 2px 2px}.ordPart svg{width:52px;height:42px}.ordAct{margin-top:8px;gap:12px;align-items:flex-end}
+.exBig{margin-top:18px;padding-top:12px;border-top:1px dashed var(--bd);text-align:center}.exBig #exOne{font-size:20px;padding:12px 48px;border-radius:12px;margin-bottom:6px}
 .sopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:6px}.sopt{border:1px solid var(--bd);border-radius:8px;padding:6px 8px;background:var(--panel);font-size:13.5px}.sopt .stt{font-weight:700;margin-bottom:3px}.sics{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0}.sic{display:inline-flex;align-items:center;gap:4px}.sic svg{color:var(--sub);flex:none}
 details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
 @media (max-width:860px){#sheets input:not([type=checkbox]):not([type=radio]){width:52px!important}#sheets td:nth-child(2) input{width:96px!important}#wrap{grid-template-columns:1fr;height:auto}.col{overflow:visible;padding-bottom:0}}
@@ -63,9 +65,9 @@ details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:4px}
 <body>
 <header><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#151c26"/><path d="M5 7h10v6h-4v6h4v6H5z" fill="#c4cdd8"/><path d="M27 25H17v-6h4v-6h-4V7h10z" fill="#43d9ff"/></svg>
 <div><b>PlateNest</b> <small>板材排版 V<span id="ver"></span></small></div>
-<nav class="seg" id="tabs" style="margin-left:10px"><button data-pg="wrap" class="on">🧩 排版報價</button><button data-pg="pgHist">📜 歷史訂單</button><button data-pg="pgSet">⚙ 設定</button></nav>
+<nav class="seg" id="tabs" style="margin-left:10px"><button data-pg="wrap" class="on">🧩 排版報價</button><button data-pg="pgHist">📋 訂單</button><button data-pg="pgSet">⚙ 設定</button></nav>
 <span id="busy">⏳ 計算中…</span></header>
-<div id="pgHist" class="page" hidden><div class="card"><h2>📜 歷史訂單</h2><div id="histBody"></div></div></div>
+<div id="pgHist" class="page" hidden><div class="card"><h2>📋 訂單（最新的在最上面）</h2><div id="histBody"></div></div></div>
 <div id="pgSet" class="page" hidden><div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📦 板材庫存</h2><div class="row" style="gap:6px"><button class="sm" id="setAdd">＋ 板材</button></div></div>
  <div class="mut" style="font-size:12.5px;margin:4px 0 8px">這裡是完整的板材資料。「第一頁顯示」取消的板材不會出現在排版頁、也不會拿來比較（用不到但想留紀錄的）。單價只在這裡填。</div>
  <div style="overflow-x:auto"><table id="setSheets"></table></div></div>
