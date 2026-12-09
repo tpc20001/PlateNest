@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.07';
+const VERSION = '0.0.08';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -11,10 +11,10 @@ const S = {
   parts: [], files: {}, mode: ({ ratio: 'set', fill: 'set' })[LS.get('mode', 'set')] || LS.get('mode', 'set'), fillRest: LS.get('fillRest', true),
   tgtMin: LS.get('tgtMin', ''), tgtMax: LS.get('tgtMax', ''), sortBy: LS.get('sortBy', 'cost'),
   sheets: LS.get('sheets', [{ name: '電木 300×80', L: 300, W: 80, border: 3 }, { name: '碳纖 300×200', L: 300, W: 200, border: 5 }, { name: '碳纖 400×300', L: 400, W: 300, border: 5 }]),
-  cur: LS.get('cur', 0), tool: LS.get('tool', 1.49), sp: LS.get('sp', 3), res: LS.get('res', 0.5), pairs: LS.get('pairs', true), neat: LS.get('neat', false), result: null, compare: null,
+  cur: LS.get('cur', 0), tool: LS.get('tool', 1.49), sp: LS.get('sp', 3), res: LS.get('res', 0.5), pairs: LS.get('pairs', true), neat: LS.get('neat', false), ban: LS.get('ban', {}), result: null, compare: null,
 };
 $('#ver').textContent = VERSION;
-const save = () => { for (const k of ['mode', 'fillRest', 'sheets', 'cur', 'tool', 'sp', 'res', 'pairs', 'tgtMin', 'tgtMax', 'sortBy', 'neat']) LS.set(k, S[k]) };
+const save = () => { for (const k of ['mode', 'fillRest', 'sheets', 'cur', 'tool', 'sp', 'res', 'pairs', 'tgtMin', 'tgtMax', 'sortBy', 'neat', 'ban']) LS.set(k, S[k]) };
 S.sheets.forEach(s => { if (s.on === undefined) s.on = true; if (s.price === undefined) s.price = ''; if (s.stock === undefined) s.stock = '' });
 
 /* ------------------------------------------------------------ 數字欄：▲▼ 按鈕＋滑鼠滾輪（滾一格 ±step） */
@@ -71,7 +71,7 @@ function addDxf(fid) {
   r.parts.forEach((p, i) => S.parts.push(mkPart(fid, p, { use: i === 0 || r.parts.length <= 1 || p.area > r.parts[0].area * 0.5, small: p.small })));
 }
 function mkPart(fid, p, extra) {
-  return Object.assign({ id: 'p' + (++uid), fid, name: p.name, loops: p.loops, outer: p.outer, bbox: p.bbox, use: true, allowRotate: true, angle: 0, qty: 1, ratio: 1, min: 0, fill: true }, extra);
+  return Object.assign({ id: 'p' + (++uid), fid, name: p.name, loops: p.loops, outer: p.outer, bbox: p.bbox, use: true, rots: [90, 180, 270], angle: 0, qty: 1, ratio: 1, min: 0, fill: true }, extra);
 }
 
 /* ------------------------------------------------------------ 零件清單 */
@@ -84,7 +84,7 @@ const unitName = () => (S.mode === 'set' && (S.parts.filter(p => p.use).length >
 function drawTarget() {
   const u = unitName();
   $('#tgtBox').innerHTML = S.mode === 'min' ? '' : `<div class="row"><span class="mut">🎯 要做多少（可以不填）：</span>
-    <span style="white-space:nowrap"><input id="tgtMin" data-spin="1" data-min="0" value="${esc(S.tgtMin)}" placeholder="1000" style="width:72px"> ～ <input id="tgtMax" data-spin="1" data-min="0" value="${esc(S.tgtMax)}" placeholder="上限" style="width:72px"> ${u}</span></div>
+    <span style="white-space:nowrap"><input id="tgtMin" data-spin="1" data-min="0" value="${esc(S.tgtMin)}" placeholder="—" style="width:72px"> ～ <input id="tgtMax" data-spin="1" data-min="0" value="${esc(S.tgtMax)}" placeholder="—" style="width:72px"> ${u}</span></div>
     <div class="mut" style="font-size:12px;margin-top:2px">不填：只看每種板材一片排幾${u}。填了：比較板材時會算要幾片、多出幾${u}、怎麼搭配最省（填範圍，例如 1000～1200，會列出範圍內的方案給客戶選）。</div>`;
   const on = () => { S.tgtMin = $('#tgtMin').value.trim(); S.tgtMax = $('#tgtMax').value.trim(); save(); if (S.compare) drawOut(true) };
   if ($('#tgtMin')) { $('#tgtMin').oninput = $('#tgtMax').oninput = on; spinify($('#tgtBox')) }
@@ -96,7 +96,7 @@ function thumb(p) {
 function drawParts() {
   $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode));
   $('#modeHelp').innerHTML = MODE_HELP[S.mode];
-  if (S.mode !== 'set') $('#adv').open = true;
+  $('#advBtn').classList.toggle('on', S.mode !== 'set'); $('#advBtn').innerHTML = `⚙ 進階算法：<b>${{ set: '一套一套（預設）', qty: '每個零件指定數量', min: '至少幾個＋塞滿' }[S.mode]}</b> ${$('#adv').hidden ? '▾' : '▴'}`;
   drawTarget();
   const m = S.mode;
   $('#parts').innerHTML = S.parts.map((p, i) => { const [x0, y0, x1, y1] = p.bbox; const F = S.files[p.fid];
@@ -106,12 +106,13 @@ function drawParts() {
     <div class="row" style="margin-top:6px">
       <label class="f">${m === 'set' ? '每套幾個' : m === 'min' ? '至少' : '數量'}<input class="n" data-spin="1" data-min="0" data-k="${m === 'set' ? 'ratio' : m === 'min' ? 'min' : 'qty'}" data-i="${i}" value="${m === 'set' ? p.ratio : m === 'min' ? p.min : p.qty}" ${!p.use ? 'disabled' : ''}></label>
       ${m === 'min' ? `<label class="row" style="margin-top:14px;gap:4px"><input type="checkbox" data-k="fill" data-i="${i}" ${p.fill ? 'checked' : ''}>繼續塞</label>` : ''}
-      <label class="row" style="margin-top:14px;gap:4px"><input type="checkbox" data-k="allowRotate" data-i="${i}" ${p.allowRotate ? 'checked' : ''}>可旋轉</label>
+      <div class="f" title="可以轉哪些角度（板材有直紋、斜紋時，不能轉 90°／270°）"><span>可以轉</span><span class="row" style="gap:6px;margin-top:4px">${[90, 180, 270].map(r => `<label class="row" style="gap:2px"><input type="checkbox" data-rot="${r}" data-i="${i}" ${p.rots.includes(r) ? 'checked' : ''}>${r}°</label>`).join('')}</span></div>
       ${F.kind === 'step' ? `<button class="sm" data-a="flip" data-i="${i}" style="margin-top:14px" title="換另一面朝下">🔄 翻面</button>${p.axes > 1 ? `<button class="sm" data-a="axis" data-i="${i}" style="margin-top:14px">↪ 換方向</button>` : ''}` : ''}
       <button class="sm ghost" data-a="rm" data-i="${i}" style="margin-top:14px" title="從清單拿掉">✕</button></div>
     ${F.kind === 'dxf' && S.parts.findIndex(q => q.fid === p.fid) === i ? dxfBox(p.fid) : ''}</div></div>` }).join('') || '<p class="mut">還沒有零件</p>';
   $$('#parts input[data-k]').forEach(e => e.onchange = e.oninput = () => { const p = S.parts[+e.dataset.i], k = e.dataset.k;
     if (e.type === 'checkbox') { p[k] = e.checked; if (k === 'use') drawParts() } else { p[k] = Math.max(0, parseInt(e.value) || 0); if (k === 'ratio' && e.type !== 'checkbox') drawTarget() } });
+  $$('#parts input[data-rot]').forEach(e => e.onchange = () => { const p = S.parts[+e.dataset.i], r = +e.dataset.rot; p.rots = e.checked ? [...new Set([...p.rots, r])].sort((a, b) => a - b) : p.rots.filter(x => x !== r); L(`${p.name}：可以轉 ${[0, ...p.rots].join('／')}°`) });
   spinify($('#parts'));
   $$('#parts button[data-a]').forEach(b => b.onclick = () => { const i = +b.dataset.i, p = S.parts[i], a = b.dataset.a;
     if (a === 'rm') { L(`拿掉零件 ${p.name}`); S.parts.splice(i, 1) }
@@ -136,10 +137,11 @@ function dxfBox(fid) {
 function reDxf(fid) {
   const keep = S.parts.filter(p => p.fid !== fid); const old = S.parts.filter(p => p.fid === fid);
   S.parts = keep; addDxf(fid);
-  S.parts.filter(p => p.fid === fid).forEach((p, i) => { if (old[i]) Object.assign(p, { qty: old[i].qty, ratio: old[i].ratio, min: old[i].min, allowRotate: old[i].allowRotate }) });
+  S.parts.filter(p => p.fid === fid).forEach((p, i) => { if (old[i]) Object.assign(p, { qty: old[i].qty, ratio: old[i].ratio, min: old[i].min, rots: old[i].rots }) });
   drawParts();
 }
 $$('#mode button').forEach(b => b.onclick = () => { S.mode = b.dataset.m; save(); drawParts() });
+$('#advBtn').onclick = () => { $('#adv').hidden = !$('#adv').hidden; drawParts() };
 
 /* ------------------------------------------------------------ 板材 */
 let sheetEdit = false; const sheetSel = new Set();
@@ -208,7 +210,7 @@ function run(msg) {
   });
 }
 function jobParts() {
-  return S.parts.filter(p => p.use && (S.mode !== 'set' || p.ratio > 0)).map(p => ({ id: p.id, name: p.name, outer: p.loops[p.outer], qty: S.mode === 'qty' ? p.qty : 0, ratio: p.ratio, min: p.min, fill: p.fill, allowRotate: p.allowRotate, angle: p.angle || 0 }));
+  return S.parts.filter(p => p.use && (S.mode !== 'set' || p.ratio > 0)).map(p => ({ id: p.id, name: p.name, outer: p.loops[p.outer], qty: S.mode === 'qty' ? p.qty : 0, ratio: p.ratio, min: p.min, fill: p.fill, rots: p.rots, angle: p.angle || 0 }));
 }
 const jobOpt = () => ({ spacing: S.sp, res: S.res, mode: S.mode === 'set' ? 'ratio' : S.mode, fillRest: false, pairs: S.pairs, neat: S.neat });
 $('#go').onclick = async () => {
@@ -226,8 +228,8 @@ $('#cmp').onclick = async () => {
     if (!ps.length) return alert('數量都是 0');
     opt = Object.assign({}, opt, { mode: 'ratio', fillRest: false });
   }
-  const sheets = S.sheets.filter(s => s.on !== false);
-  if (!sheets.length) return alert('板材都沒勾「比較」');
+  if (!S.sheets.some(s => s.on !== false)) return alert('板材都沒勾「比較」');
+  const sheets = S.sheets;            // 沒勾的也在背景一起算（很快），結果分開列
   const r = await run({ job: 'compare', parts: ps, sheets, opt });
   if (!r.ok) return r.stopped || alert('比較失敗：' + r.message);
   S.compare = r.compare; S.cmpNeat = !!opt.neat; S.cmpRatio = opt.mode === 'ratio'; S.cmpUnit = S.mode === 'qty' ? (ps.length > 1 ? '套' : '個') : unitName(); drawOut();
@@ -243,42 +245,113 @@ function drawOut(keepFocus) {
   const o = $('#out'); o.hidden = false; let h = '';
   if (S.compare) {
     const u = S.cmpUnit || '個', need = num(S.tgtMin), hiN = num(S.tgtMax), has = need > 0, hasMax = hiN > need;
-    const cap = c => S.cmpRatio ? c.sets : c.count;
-    const priced = S.compare.every(c => +c.sheet.price > 0);
+    const cap = c => S.cmpRatio ? c.sets : c.count, dcap = c => c.dense ? (S.cmpRatio ? c.dense.sets : c.dense.count) : null;
+    const on = S.compare.filter(c => c.sheet.on !== false), off = S.compare.filter(c => c.sheet.on === false);
+    const priced = on.every(c => +c.sheet.price > 0);
     const stockOf = sh => sh.stock === '' || sh.stock == null ? Infinity : +sh.stock;
-    h += `<h2>⚖ 每種板材一片排幾${u}${has ? `，做 ${need}${hasMax ? '～' + hiN : ''} ${u}要幾片` : ''}</h2><div style="overflow-x:auto"><table><tr><th>板材</th><th class="n">一片</th>${S.cmpNeat ? '<th class="n">塞滿的話</th>' : ''}<th class="n">外圍也能用</th><th class="n">利用率</th>
-      ${has ? `<th class="n">要幾片</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}<th class="n">庫存</th>` : ''}</tr>
-     ${S.compare.map(c => { const k = cap(c) ? Math.ceil(need / cap(c)) : 0, made = k * cap(c), st = stockOf(c.sheet);
-       return `<tr class="click" data-sn="${esc(c.sheet.name)}"><td>${esc(c.sheet.name)}　<span class="mut">${c.sheet.L}×${c.sheet.W}${c.sheet.border ? `，外圍 ${c.sheet.border}` : ''}</span></td>
-       <td class="n"><b>${cap(c)}</b> ${u}</td>${S.cmpNeat ? `<td class="n">${c.dense ? (S.cmpRatio ? c.dense.sets : c.dense.count) : '—'}${c.dense && (S.cmpRatio ? c.dense.sets : c.dense.count) > cap(c) ? ` <span class="mut">（多 ${(S.cmpRatio ? c.dense.sets : c.dense.count) - cap(c)}）</span>` : ''}</td>` : ''}<td class="n">${c.sheet.border ? (c.extra > 0 ? `多 ${c.extra} 個` : '一樣') : '—'}</td><td class="n">${c.util}%</td>
-       ${has ? (cap(c) ? `<td class="n"><b>${k}</b> 片</td><td class="n">${made}</td><td class="n" style="color:${hasMax && made > hiN ? 'var(--warn)' : ''}">${made - need ? '+' + (made - need) : '0'}${hasMax && made > hiN ? ' 超過範圍' : ''}</td>${priced ? `<td class="n">${(k * c.sheet.price).toLocaleString()}</td>` : ''}<td class="n" style="color:${k > st ? 'var(--bad)' : ''}">${st === Infinity ? '不限' : st + (k > st ? `（不夠 ${k - st}）` : '')}</td>` : `<td class="n" colspan="${priced ? 5 : 4}" style="color:var(--bad)">放不下</td>`) : ''}</tr>` }).join('')}</table></div>
-     <p class="mut" style="font-size:12.5px">點一列 → 用那種板材排、看圖。${priced ? '' : '板材填「單價」就能比金額。'}</p>`;
+    const head = () => `<tr><th>板材</th><th class="n">一片</th>${S.cmpNeat ? '<th class="n">塞滿的話</th>' : ''}<th class="n">外圍也能用</th><th class="n">利用率</th>${has ? `<th class="n">要幾片</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}<th class="n">庫存</th>` : ''}</tr>`;
+    const row = c => { const k = cap(c) ? Math.ceil(need / cap(c)) : 0, made = k * cap(c), st = stockOf(c.sheet), b = bannedBy(c.sheet.name);
+      return `<tr class="click ${b.length ? 'ban' : ''}" data-sn="${esc(c.sheet.name)}" title="${b.length ? '🚫 ' + esc(b.join('、')) + ' 不用這種板材（右鍵／長按可以恢復）' : '點一下看排法；右鍵／長按：設定這個零件不用這種板材'}"><td>${esc(c.sheet.name)}　<span class="mut">${c.sheet.L}×${c.sheet.W}${c.sheet.border ? `，外圍 ${c.sheet.border}` : ''}</span></td>
+       <td class="n"><b>${cap(c)}</b> ${u}</td>${S.cmpNeat ? `<td class="n">${dcap(c) ?? '—'}${dcap(c) > cap(c) ? ` <span class="mut">（多 ${dcap(c) - cap(c)}）</span>` : ''}</td>` : ''}<td class="n">${c.sheet.border ? (c.extra > 0 ? `多 ${c.extra} 個` : '一樣') : '—'}</td><td class="n">${c.util}%</td>
+       ${has ? (cap(c) ? `<td class="n"><b>${k}</b> 片</td><td class="n">${made}</td><td class="n" style="color:${hasMax && made > hiN ? 'var(--warn)' : ''}">${made - need ? '+' + (made - need) : '0'}${hasMax && made > hiN ? ' 超過範圍' : ''}</td>${priced ? `<td class="n">${(k * (+c.sheet.price || 0)).toLocaleString()}</td>` : ''}<td class="n" style="color:${k > st ? 'var(--bad)' : ''}">${st === Infinity ? '不限' : st + (k > st ? `（不夠 ${k - st}）` : '')}</td>` : `<td class="n" colspan="${priced ? 5 : 4}" style="color:var(--bad)">放不下</td>`) : ''}</tr>` };
+    h += `<h2>⚖ 每種板材一片排幾${u}${has ? `，做 ${need}${hasMax ? '～' + hiN : ''} ${u}要幾片` : ''}</h2><div style="overflow-x:auto"><table>${head()}${on.map(row).join('')}</table></div>
+     <p class="mut" style="font-size:12.5px">點一列 → 用那種板材排、看圖。右鍵（手機長按）→ 設定某個零件不用這種板材。${priced ? '' : '板材填「單價」就能比金額。'}</p>`;
+    const optOf = c => ({ name: c.sheet.name, cap: cap(c), area: c.sheet.L * c.sheet.W, price: +c.sheet.price || 0, stock: c.sheet.stock, off: c.sheet.on === false });
     if (has) {
-      const opts = S.compare.map(c => ({ name: c.sheet.name, cap: cap(c), area: c.sheet.L * c.sheet.W, price: +c.sheet.price || 0, stock: c.sheet.stock }));
-      const plans = Nest.planOrder(opts, need, { max: hasMax ? hiN : 0, sort: S.sortBy, n: 8 });
+      const okOn = on.filter(c => !bannedBy(c.sheet.name).length), okAll = S.compare.filter(c => !bannedBy(c.sheet.name).length);
+      const plans = Nest.planOrder(okOn.map(optOf), need, { max: hasMax ? hiN : 0, sort: S.sortBy, n: 8 });
       h += `<h2 style="margin-top:14px">🧾 怎麼下板（可以混用不同板材）</h2>
        <div class="row"><span class="mut">排序：</span><div class="seg" id="sortBy">${[['cost', priced ? '最省錢' : '最省料'], ['extra', '多出最少'], ['sheets', '片數最少']].map(([k, t]) => `<button data-s="${k}" class="${S.sortBy === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
-      if (!plans.length) h += '<div class="msg w">做不到：每種板材都放不下，或庫存不夠。</div>';
-      else h += `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : '<th class="n">板材面積</th>'}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
-         ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
-          <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td><td class="n">${priced ? p.cost.toLocaleString() : (p.area / 1e6).toFixed(3) + ' m²'}</td>${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
-         <p class="mut" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
+      if (!plans.length) h += '<div class="msg w">勾選的板材做不到：都放不下、被設定不用，或庫存不夠。看下面的建議。</div>';
+      else h += planTable(plans, priced, hasMax, u);
+      // 💬 跟客戶談：下修／做滿／改用沒勾的板材
+      const tips = [];
+      const singles = okOn.filter(c => cap(c) > 0).map(c => { const k = Math.ceil(need / cap(c)); return { c, k, extra: k * cap(c) - need } }).sort((a, b) => a.extra - b.extra);
+      const b1 = singles[0];
+      if (b1 && b1.extra) {
+        if (b1.k > 1) tips.push(`問客戶：<b>下修到 ${(b1.k - 1) * cap(b1.c)} ${u}</b>（${esc(b1.c.sheet.name)} ${b1.k - 1} 片剛好排滿）可以嗎？`);
+        tips.push(`或<b>做到 ${b1.k * cap(b1.c)} ${u}</b>（${esc(b1.c.sheet.name)} ${b1.k} 片排滿，多 ${b1.extra} ${u}當備品）`);
+      }
+      const allPlans = Nest.planOrder(okAll.map(optOf), need, { max: hasMax ? hiN : 0, sort: S.sortBy, n: 12 });
+      const best = plans[0], better = allPlans.filter(p => p.use.some(x => okAll[x.i] && okAll[x.i].sheet.on === false) && (!best || p.extra < best.extra || (priced && p.cost != null && p.cost < best.cost))).slice(0, 2);
+      for (const p of better) tips.push(`加上沒勾的板材：${p.use.map(x => `<b>${esc(x.name)}${okAll[x.i].sheet.on === false ? '（沒勾）' : ''} ×${x.k}</b>`).join(' ＋ ')} → 做得出 ${p.cap} ${u}，${p.extra ? '多出 ' + p.extra : '剛好'}`);
+      const offSingles = off.filter(c => cap(c) > 0 && !bannedBy(c.sheet.name).length).map(c => { const k = Math.ceil(need / cap(c)); return { c, k, extra: k * cap(c) - need } }).sort((a, b) => a.extra - b.extra).slice(0, 2);
+      for (const x of offSingles) if (!b1 || x.extra < b1.extra) tips.push(`只用沒勾的「${esc(x.c.sheet.name)}」：一片 ${cap(x.c)} ${u} → ${x.k} 片，${x.extra ? '多出 ' + x.extra : '剛好'}`);
+      if (tips.length) h += `<div class="sug"><b>💬 可以跟客戶談：</b><ul style="margin:4px 0 0;padding-left:20px">${tips.map(t => `<li>${t}</li>`).join('')}</ul></div>`;
     }
+    if (off.length) h += `<details style="margin-top:10px"><summary>沒勾的板材（背景也算了，${off.length} 種）</summary><div style="overflow-x:auto"><table style="margin-top:6px">${head()}${off.map(row).join('')}</table></div></details>`;
   }
   if (S.result) {
     const { r, sheet } = S.result; const use = S.parts.filter(p => p.use);
     h += `<h2 style="margin-top:${S.compare ? 14 : 0}px">🧩 ${esc(sheet.name)}（${sheet.L}×${sheet.W}${sheet.border ? `，外圍 ${sheet.border} 不能用` : ''}）</h2>
      <div class="kv"><div><small>放了</small><span class="big">${r.total}</span> 個</div>${S.mode === 'set' && unitName() === '套' ? `<div><small>整套</small><span class="big">${r.sets}</span> 套</div>` : ''}<div><small>利用率</small><span class="big">${r.util}%</span></div>${r.dense ? `<div><small>塞到最滿的話</small><span class="big">${r.dense.total}</span> 個<br><span class="mut">${r.dense.total > r.total ? `整齊少 ${r.dense.total - r.total} 個` : '一樣多 👍'}</span></div>` : ''}<div><small>排法</small>${esc(r.strategy)}<br><span class="mut">${(r.time_ms / 1000).toFixed(1)} 秒</span></div></div>
-     <table style="margin-top:8px"><tr><th>零件</th><th class="n">放了</th><th class="n">${S.mode === 'qty' ? '要' : S.mode === 'min' ? '至少' : '每套'}</th><th class="n">放不下</th></tr>
-     ${use.map((p, i) => `<tr><td><span style="color:${COLORS[i % COLORS.length]}">■</span> ${esc(p.name)}</td><td class="n"><b>${r.counts[p.id] || 0}</b></td><td class="n">${S.mode === 'qty' ? p.qty : S.mode === 'min' ? p.min : p.ratio}</td><td class="n" style="color:${r.unplaced[p.id] ? 'var(--bad)' : ''}">${r.unplaced[p.id] || ''}</td></tr>`).join('')}</table>
-     ${Object.values(r.unplaced).some(v => v) ? '<div class="msg w">⚠ 有零件放不下：換大一點的板材、減少數量，或按「⚖ 比較全部板材」。</div>' : ''}
+     ${sheetsNeeded(r, sheet, use)}
      <div id="prev" style="margin-top:10px">${svgLayout(r, sheet, use)}</div>
      <div class="row" style="margin-top:10px"><button id="exDxf">⬇ 匯出 DXF（給 CAM）</button><button id="exSvg">⬇ 匯出圖（SVG）</button><button id="exTxt">⬇ 報告</button></div>`;
   }
   o.innerHTML = h;
-  $$('tr[data-sn]', o).forEach(tr => tr.onclick = () => { S.cur = S.sheets.findIndex(s => s.name === tr.dataset.sn); save(); drawSheets(); S.keepCmp = true; $('#go').click() });
+  $$('tr[data-sn]', o).forEach(tr => {
+    let lp = 0, longed = false;
+    tr.onclick = () => { if (longed) { longed = false; return } S.cur = S.sheets.findIndex(s => s.name === tr.dataset.sn); save(); drawSheets(); S.keepCmp = true; $('#go').click() };
+    tr.oncontextmenu = e => { e.preventDefault(); banMenu(e.clientX, e.clientY, tr.dataset.sn) };
+    tr.onpointerdown = e => { if (e.pointerType === 'mouse') return; lp = setTimeout(() => { longed = true; banMenu(e.clientX, e.clientY, tr.dataset.sn) }, 600) };
+    tr.onpointerup = tr.onpointercancel = tr.onpointermove = () => clearTimeout(lp);
+  });
   $$('#sortBy button', o).forEach(b => b.onclick = () => { S.sortBy = b.dataset.s; save(); drawOut() });
   if ($('#exDxf')) { $('#exDxf').onclick = () => dl(layoutDxf(), `${fname()}.dxf`, 'application/dxf'); $('#exSvg').onclick = () => dl($('#prev').innerHTML, `${fname()}.svg`, 'image/svg+xml'); $('#exTxt').onclick = () => dl(report(), `${fname()}.txt`, 'text/plain') }
+}
+/** 這種板材被哪些（現在有用的）零件設定成「不用」 */
+function bannedBy(sheetName) { return S.parts.filter(p => p.use && (S.ban[p.name] || []).includes(sheetName)).map(p => p.name) }
+function planTable(plans, priced, hasMax, u) {
+  return `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : '<th class="n">板材面積</th>'}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
+   ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
+    <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td><td class="n">${priced ? p.cost.toLocaleString() : (p.area / 1e6).toFixed(3) + ' m²'}</td>${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
+   <p class="mut" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
+}
+/** 右鍵／長按板材那一列：設定某個零件不用這種板材（或恢復） */
+function banMenu(x, y, sheetName) {
+  $$('.pop').forEach(q => q.remove());
+  const use = S.parts.filter(p => p.use); if (!use.length) return;
+  const pop = document.createElement('div'); pop.className = 'pop';
+  pop.style.left = Math.min(x, innerWidth - 260) + scrollX + 'px'; pop.style.top = y + scrollY + 'px';
+  pop.innerHTML = `<div class="mut" style="font-size:12px;padding:2px 4px">「${esc(sheetName)}」</div>` + use.map((p, i) => { const b = (S.ban[p.name] || []).includes(sheetName);
+    return `<button class="sm ${b ? '' : 'danger'}" data-b="${i}">${b ? '✅ 恢復：' : '🚫 不用在：'}${esc(p.name)}</button>` }).join('');
+  document.body.appendChild(pop);
+  pop.onclick = e => { const i = e.target.dataset.b; if (i == null) return; const p = use[+i], arr = S.ban[p.name] || (S.ban[p.name] = []);
+    if (arr.includes(sheetName)) { S.ban[p.name] = arr.filter(n => n !== sheetName); L(`恢復：${p.name} 可以用 ${sheetName}`) } else { arr.push(sheetName); L(`設定：${p.name} 不用 ${sheetName}（客戶說不能用）`) }
+    save(); pop.remove(); drawOut() };
+  setTimeout(() => document.addEventListener('click', function off() { pop.remove(); document.removeEventListener('click', off) }), 0);
+}
+/** 一片排好之後：要做的數量要幾片、多出幾個、庫存夠不夠、可以怎麼跟客戶談 */
+function sheetsNeeded(r, sheet, use) {
+  const stock = sheet.stock === '' || sheet.stock == null ? Infinity : +sheet.stock;
+  const stockTxt = stock === Infinity ? '庫存不限' : `庫存 ${stock} 片`;
+  let h = '';
+  if (S.mode === 'set') {
+    const u = unitName(), per = u === '套' ? r.sets : r.total, need = num(S.tgtMin), hi = num(S.tgtMax);
+    h += `<table style="margin-top:8px"><tr><th>零件</th><th class="n">一片放</th><th class="n">每套</th></tr>${use.map((p, i) => `<tr><td><span style="color:${COLORS[i % COLORS.length]}">■</span> ${esc(p.name)}</td><td class="n"><b>${r.counts[p.id] || 0}</b></td><td class="n">${p.ratio}</td></tr>`).join('')}</table>`;
+    if (need > 0 && per > 0) {
+      const k = Math.ceil(need / per), made = k * per, extra = made - need;
+      h += `<div class="msg i" style="font-size:14px">要做 <b>${need}${hi > need ? '～' + hi : ''}</b> ${u}：一片 ${per} ${u} → <b>要 ${k} 片</b>，做得出 ${made} ${u}${extra ? `，<b>多出 ${extra} ${u}</b>` : '，剛好 👍'}${hi > need && made > hi ? '（超過範圍）' : ''}　<span class="mut">（${stockTxt}${k > stock ? `，<b style="color:var(--bad)">不夠 ${k - stock} 片</b>` : stock === Infinity ? '' : ' ✓'}）</span></div>`;
+      const tips = [];
+      if (k > stock) tips.push(`庫存只夠 ${stock} 片 → 先做 ${stock * per} ${u}，差 ${need - stock * per} ${u}要叫貨或換板材（按「⚖ 比較勾選的板材」看搭配）`);
+      if (extra && k > 1) tips.push(`問客戶：<b>下修到 ${(k - 1) * per} ${u}</b>（${k - 1} 片剛好排滿）可以嗎？`);
+      if (extra) tips.push(`或<b>做到 ${made} ${u}</b>（${k} 片都排滿，多的 ${extra} ${u}當備品）`);
+      if (extra) tips.push('或按「⚖ 比較勾選的板材」：會連沒勾的板材一起算，找搭配起來多出最少的');
+      if (tips.length) h += `<div class="sug"><b>💬 可以跟客戶談：</b><ul style="margin:4px 0 0;padding-left:20px">${tips.map(t => `<li>${t}</li>`).join('')}</ul></div>`;
+    }
+    return h;
+  }
+  // 進階：指定數量／至少
+  const need = p => S.mode === 'qty' ? p.qty : p.min;
+  const rows = use.map(p => { const per = r.counts[p.id] || 0, n = need(p) || 0; return { p, per, n, k: n && per ? Math.ceil(n / per) : n ? Infinity : 0 } });
+  const K = Math.max(0, ...rows.map(x => x.k));
+  h += `<table style="margin-top:8px"><tr><th>零件</th><th class="n">一片放</th><th class="n">${S.mode === 'qty' ? '要' : '至少'}</th><th class="n">要幾片</th><th class="n">做得出</th><th class="n">多出</th></tr>
+   ${rows.map((x, i) => `<tr><td><span style="color:${COLORS[i % COLORS.length]}">■</span> ${esc(x.p.name)}</td><td class="n"><b>${x.per}</b></td><td class="n">${x.n}</td>
+     <td class="n">${x.k === Infinity ? '<span style="color:var(--bad)">放不下</span>' : x.k || '—'}</td><td class="n">${x.k && x.k !== Infinity ? x.k * x.per : '—'}</td><td class="n">${x.k && x.k !== Infinity && x.k * x.per - x.n ? '+' + (x.k * x.per - x.n) : '—'}</td></tr>`).join('')}</table>`;
+  if (K === Infinity) h += '<div class="msg w">⚠ 有零件一片都放不下：換大一點的板材，或按「⚖ 比較勾選的板材」。</div>';
+  else if (K > 1) h += `<div class="msg i">一片排不完 → <b>要 ${K} 片</b>（${stockTxt}${K > stock ? `，<b style="color:var(--bad)">不夠 ${K - stock} 片</b>` : stock === Infinity ? '' : ' ✓'}）</div>`;
+  return h;
 }
 function svgLayout(r, sheet, use) {
   const pad = 4, L = sheet.L, W = sheet.W, b = sheet.border || 0;
@@ -313,10 +386,10 @@ function angleDlg(p) {
   const VW = 640, VH = 440, cx = VW / 2, cy = VH / 2 - 20;
   const [x0, y0, x1, y1] = p.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   const k = Math.min(VW * 0.72, VH * 0.72) / Math.hypot(x1 - x0, y1 - y0);        // 用對角線算比例：怎麼轉都不會超出畫面
-  const DR = 150, DX = cx, DY = VH - 12;                                          // 量角器：下方半圓
+  const DR = 560, DX = cx, DY = VH + DR - 64;                                     // 量角器：很大的圓，只露出底下一段約 30° 的弧
   const md = document.createElement('div'); md.className = 'modal';
   md.innerHTML = `<div class="box"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📐 調整角度：${esc(p.name)}</h2><button class="sm" id="agX">✕</button></div>
-   <div class="mut" style="font-size:12.5px;margin:4px 0">拖下面的量角器粗調（指針往左＝逆時針），用按鈕或滾輪細調。虛線框越小＝越正。</div>
+   <div class="mut" style="font-size:12.5px;margin:4px 0">在圖上左右拖動轉盤粗調，用按鈕或滾輪細調。虛線框越小＝越正。</div>
    <svg id="agV" viewBox="0 0 ${VW} ${VH}" style="width:100%;background:#0b0f14;border-radius:12px;touch-action:none;user-select:none;cursor:grab"></svg>
    <div class="row" style="justify-content:center;margin-top:8px">
     <button data-d="-1">−1°</button><button data-d="-0.1">−0.1°</button>
@@ -339,27 +412,28 @@ function angleDlg(p) {
     g += `<rect x="${bx0}" y="${by0}" width="${bx1 - bx0}" height="${by1 - by0}" fill="none" stroke="#f0ad4e" stroke-dasharray="6 5"/>`;
     const bw = (bx1 - bx0) / k, bh = (by1 - by0) / k;
     g += `<text x="12" y="22" fill="#f0ad4e" font-size="14">外框 ${bw.toFixed(2)} × ${bh.toFixed(2)} mm</text>`;
-    // 量角器（半透明蓋在零件上）
-    let d = `<g opacity=".78"><path d="M${DX - DR},${DY} A${DR},${DR} 0 0 1 ${DX + DR},${DY} Z" fill="#11161ccc" stroke="#43d9ff88"/>`;
-    for (let t = -90; t <= 90; t++) {
-      const L = t % 15 === 0 ? 18 : t % 5 === 0 ? 11 : 6, a = t * Math.PI / 180;
-      const sx = DX - Math.sin(a) * DR, sy = DY - Math.cos(a) * DR, ex = DX - Math.sin(a) * (DR - L), ey = DY - Math.cos(a) * (DR - L);
-      d += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#c4cdd8" stroke-width="${t % 15 === 0 ? 1.4 : .7}"/>`;
-      if (t % 15 === 0) d += `<text x="${(DX - Math.sin(a) * (DR - 32)).toFixed(1)}" y="${(DY - Math.cos(a) * (DR - 32) + 4).toFixed(1)}" fill="#8994a4" font-size="11" text-anchor="middle">${t > 0 ? '+' : ''}${t}</text>`;
+    // 轉盤（半透明蓋在零件上）：刻度跟著角度轉，中間的指針不動；只有刻度、沒有數字
+    let d = `<defs><linearGradient id="agF" x1="0" x2="1"><stop offset="0" stop-color="#0b0f14" stop-opacity="1"/><stop offset=".18" stop-color="#0b0f14" stop-opacity="0"/><stop offset=".82" stop-color="#0b0f14" stop-opacity="0"/><stop offset="1" stop-color="#0b0f14" stop-opacity="1"/></linearGradient></defs><g opacity=".85">`;
+    d += `<path d="M${DX - DR * Math.sin(.3)},${DY - DR * Math.cos(.3)} A${DR},${DR} 0 0 1 ${DX + DR * Math.sin(.3)},${DY - DR * Math.cos(.3)}" fill="none" stroke="#43d9ff55" stroke-width="1"/>`;
+    const a0 = Math.floor(ang * 10) / 10;
+    for (let t10 = Math.round((a0 - 17) * 10); t10 <= Math.round((a0 + 17) * 10); t10++) {
+      const t = t10 / 10; if (Math.abs(t10 % 5) !== 0) continue;           // 每 0.5° 一條
+      const rel = (t - ang) * Math.PI / 180, big = t10 % 50 === 0, mid = t10 % 10 === 0;
+      const L = big ? 22 : mid ? 13 : 6, sx = DX + Math.sin(rel) * DR, sy = DY - Math.cos(rel) * DR, ex = DX + Math.sin(rel) * (DR + L), ey = DY - Math.cos(rel) * (DR + L);
+      d += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="${t10 === 0 ? '#45d483' : '#c4cdd8'}" stroke-width="${big ? 1.6 : mid ? 1 : .6}" stroke-linecap="round"/>`;
     }
-    const na = Math.max(-90, Math.min(90, ang)) * Math.PI / 180;
-    d += `<line x1="${DX}" y1="${DY}" x2="${(DX - Math.sin(na) * (DR + 6)).toFixed(1)}" y2="${(DY - Math.cos(na) * (DR + 6)).toFixed(1)}" stroke="#e51e63" stroke-width="3" stroke-linecap="round"/><circle cx="${DX}" cy="${DY}" r="7" fill="#e51e63"/></g>`;
+    d += `<rect x="0" y="${DY - DR - 30}" width="${VW}" height="${VH - (DY - DR - 30)}" fill="url(#agF)"/>`;
+    d += `<path d="M${DX},${DY - DR - 2} l-7,-12 h14 z" fill="#e51e63"/><line x1="${DX}" y1="${DY - DR - 2}" x2="${DX}" y2="${DY - DR + 30}" stroke="#e51e63" stroke-width="2"/></g>`;
     V.innerHTML = g + d;
     if (document.activeElement !== N) N.value = ang;
   }
   const set = a => { ang = norm(a); draw() };
-  // 拖：量角器上（或整個圖）按住左右拖 → 指針跟著手指的方向
-  let drag = false;
-  const fromPt = e => { const r = V.getBoundingClientRect(), sx = (e.clientX - r.left) * VW / r.width, sy = (e.clientY - r.top) * VH / r.height;
-    const t = Math.atan2(DX - sx, DY - sy) * 180 / Math.PI; set(Math.round(Math.max(-90, Math.min(90, t)) * 10) / 10) };
-  V.onpointerdown = e => { drag = true; V.setPointerCapture(e.pointerId); V.style.cursor = 'grabbing'; fromPt(e) };
-  V.onpointermove = e => { if (drag) fromPt(e) };
-  V.onpointerup = V.onpointercancel = () => { drag = false; V.style.cursor = 'grab' };
+  // 拖：在圖上按住左右拖 → 轉盤跟著手指（往右拖＝刻度往右＝角度變小）
+  let drag = null;
+  const ux = e => { const r = V.getBoundingClientRect(); return (e.clientX - r.left) * VW / r.width };
+  V.onpointerdown = e => { drag = { x: ux(e), a: ang }; V.setPointerCapture(e.pointerId); V.style.cursor = 'grabbing' };
+  V.onpointermove = e => { if (!drag) return; const dx = ux(e) - drag.x; set(Math.round((drag.a - dx / DR * 180 / Math.PI) * 10) / 10); N.value = ang };
+  V.onpointerup = V.onpointercancel = () => { drag = null; V.style.cursor = 'grab' };
   V.addEventListener('wheel', e => { e.preventDefault(); set(ang + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 1 : 0.1)) }, { passive: false });
   $$('[data-d]', md).forEach(b => b.onclick = () => set(ang + parseFloat(b.dataset.d)));
   N.oninput = () => { const v = num(N.value); if (isFinite(v)) { ang = norm(v); draw() } };

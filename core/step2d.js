@@ -199,21 +199,10 @@
     part.thickness = Math.round((hi - lo) * 1e4) / 1e4;
     const [u, v] = frame(n); const O = mul(n, hi);
     const to2 = q => [dot(sub(q, O), u), dot(sub(q, O), v)];
-    const bot = [], top = [];
-    for (const p of par.filter(p => Math.abs(p.h - lo) < 1e-4)) for (const pl of p.loops) bot.push(pl.map(to2));
-    for (const p of par.filter(p => Math.abs(p.h - hi) < 1e-4)) for (const pl of p.loops) top.push(pl.map(to2));
-    // 外框＝面積最大的；排版只要外框＋「穿透」的孔（上下兩面都有同一個洞）。Pocket（不穿透的凹槽）不算
-    let best = 0, bi = 0; bot.forEach((pl, i) => { const a = Math.abs(area2(pl)); if (a > best) { best = a; bi = i } });
-    const sig = pl => { const a = Math.abs(area2(pl)); let cx = 0, cy = 0; for (const q of pl) { cx += q[0]; cy += q[1] } return [a, cx / pl.length, cy / pl.length] };
-    const topSig = top.map(sig); let dropped = 0;
-    bot.forEach((pl, i) => {
-      if (i === bi) { part.outer = part.loops.length; part.loops.push(pl); return }
-      const [a, cx, cy] = sig(pl);
-      const through = !top.length || topSig.some(([b, x, y]) => Math.abs(a - b) <= Math.max(0.02 * a, 0.05) && Math.hypot(cx - x, cy - y) < 0.2);
-      if (through) part.loops.push(pl); else dropped++;
-    });
-    if (dropped) part.warnings.push(`忽略 ${dropped} 個不穿透的凹槽（Pocket），排版只看外框和穿透孔`);
-    bi = part.outer;
+    // 圖案原封不動：底面上的每個圖形都留著（排版只看外框，孔、槽、Pocket 都照樣畫出來、匯出）
+    for (const p of par.filter(p => Math.abs(p.h - lo) < 1e-4)) for (const pl of p.loops) part.loops.push(pl.map(to2));
+    let best = 0, bi = 0; part.loops.forEach((pl, i) => { const a = Math.abs(area2(pl)); if (a > best) { best = a; bi = i } });
+    part.outer = bi;
     const xs = part.loops[bi] ? part.loops[bi].map(q => q[0]) : [0], ys = part.loops[bi] ? part.loops[bi].map(q => q[1]) : [0];
     part.bbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     return part;

@@ -137,7 +137,7 @@
   /** 找最好的一對：A 不動（0°），B 試每個允許的方向、每個位置，挑兩個合起來外框面積最小的。比兩個分開放省 8% 以上才用 */
   function findPair(p, R, res) {
     const base = p.angle || 0; const A = rasterize(p.outer, base, R, res);
-    const rots = p.allowRotate === false ? [0] : [0, 90, 180, 270];
+    const rots = rotsOf(p);
     const Bs = rots.map(r => { const m = rasterize(p.outer, base + r, R, res); m.rot = r; return m });
     const mw = Math.max(...Bs.map(m => m.w)), mh = Math.max(...Bs.map(m => m.h));
     const S = Sheet((A.w + 2 * mw) * res, (A.h + 2 * mh) * res, 0, res);
@@ -168,7 +168,7 @@
   /** 每個零件的排版單位：single（4 個方向或只有 0°）、pair（有的話；一對也可以轉 0／90／180／270） */
   function buildUnits(parts, R, res, extra, usePairs) {
     return parts.map(p => {
-      const base = p.angle || 0; const rots = p.allowRotate === false ? [0] : [0, 90, 180, 270];
+      const base = p.angle || 0; const rots = rotsOf(p);
       const PA = placeAt0(rotPts(p.outer, base));
       const single = rots.map(r => { const m = unitMask([{ pts: PA, rot: 0 }], r + extra, R, res); m.rot = r; m.members.forEach(q => q.rot = (q.rot + r) % 360); return m });
       let pair = null;
@@ -194,7 +194,7 @@
     opt = opt || {}; const t0 = Date.now(); const log = opt.log || (() => { });
     const res = opt.res || 0.25, sp = opt.spacing == null ? 3 : opt.spacing;
     log(`排版開始：板材 ${sheet.name || ''} ${sheet.L}×${sheet.W}（外圍 ${sheet.border || 0}）、間距 ${sp}、格子 ${res} mm、算法 ${opt.mode || 'qty'}、互扣 ${opt.pairs !== false}`);
-    for (const p of parts) { const [x0, y0, x1, y1] = bboxOf(p.outer); log(`  零件 ${p.name || p.id}：外框 ${p.outer.length} 點、${(x1 - x0).toFixed(1)}×${(y1 - y0).toFixed(1)} mm、數量 ${p.qty || 0}／比例 ${p.ratio || 0}／至少 ${p.min || 0}、${p.allowRotate === false ? '不可旋轉' : '可旋轉'}`) }
+    for (const p of parts) { const [x0, y0, x1, y1] = bboxOf(p.outer); log(`  零件 ${p.name || p.id}：外框 ${p.outer.length} 點、${(x1 - x0).toFixed(1)}×${(y1 - y0).toFixed(1)} mm、數量 ${p.qty || 0}／比例 ${p.ratio || 0}／至少 ${p.min || 0}、可以轉 ${rotsOf(p).join('／')}°`) }
     const R = sp / 2;
     const edge = Math.max(0, (sheet.border || 0) + (opt.edge || 0));
     const edgeCells = Math.max(0, Math.ceil((edge - R) / res));
@@ -223,10 +223,15 @@
     return best;
   }
   /** 沿對角線鏡射（x↔y）：先把擺正角度轉進去；排完 (x,y)→(y,x)、轉角 r→−r 就是原本的零件（只有旋轉） */
+  /** 這個零件可以轉哪些角度：p.rots＝[90,180,270] 裡勾的（0° 一定可以）；舊的 allowRotate:false＝只能 0° */
+  function rotsOf(p) {
+    if (Array.isArray(p.rots)) return [0, ...p.rots.map(r => ((r % 360) + 360) % 360).filter(r => r && r % 90 === 0)].filter((r, i, a) => a.indexOf(r) === i);
+    return p.allowRotate === false ? [0] : [0, 90, 180, 270];
+  }
   const PAIRS = new WeakMap(), MIRS = new WeakMap();      // 快取：用零件物件本身當 key（複製出來的零件不會拿到舊的）
   function mirPart(p) {
     let m = MIRS.get(p);
-    if (!m) MIRS.set(p, m = Object.assign({}, p, { outer: rotPts(p.outer, p.angle || 0).map(([x, y]) => [y, x]), angle: 0 }));
+    if (!m) MIRS.set(p, m = Object.assign({}, p, { outer: rotPts(p.outer, p.angle || 0).map(([x, y]) => [y, x]), angle: 0, rots: rotsOf(p).map(r => (360 - r) % 360) }));   // 鏡射後轉 r ＝ 原本轉 −r
     return m;
   }
   function score(r, opt) { return (opt.mode === 'ratio' ? r.sets * 1e6 : 0) + r.total * 1e3 - r.spread * 1e-3 }
@@ -240,65 +245,62 @@
     return { id: pl.id, x: cx0, y: cy0, rot: pl.rot, angle: pl.angle };
   }
 
-  /** 整齊排列：每種零件排成格子（同一個方向、行列對齊），一種零件一段，從左下角開始。
-   *  可能比塞滿少幾個，但好加工、好報價。用的是同一套點陣，所以間距一樣有保證。 */
+  /** 整齊排列：每種零件一個「直的區塊」（清單第一個在最左邊，第二個在它右邊…），區塊裡排成格子（同方向、行列對齊），
+   *  區塊寬度照需要的數量（每套幾個）分配；不同零件不混在一起。可能比塞滿少幾個，但好加工、好報價。用同一套點陣，間距一樣有保證。 */
   function runNeat(parts, units, sheet, res, edgeCells, opt) {
     const S = Sheet(sheet.L, sheet.W, edgeCells, res);
-    const e = Math.max(0, edgeCells), Wc = S.w - 2 * e, top = S.h - e;
-    const order = parts.map((p, i) => i).sort((a, b) => units[b].single[0].cells - units[a].single[0].cells);
-    const opts = i => [...units[i].single, ...(units[i].pair || [])].filter(m => m.w <= Wc);
-    // 模擬（或真的放）：needs[i]＝每種要幾個（Infinity＝塞滿剩下的高度）
+    const e = Math.max(0, edgeCells), Wc = S.w - 2 * e, Hc = S.h - 2 * e;
+    const optsOf = i => [...units[i].single, ...(units[i].pair || [])].filter(m => m.w <= Wc && m.h <= Hc);
+    /** 放 n 個最窄要多寬（格子數）。n＝Infinity：給 avail 寬度能放最多的 */
+    function fit(i, n, avail) {
+      let best = null;
+      for (const m of optsOf(i)) {
+        const u = m.members.length, rowsMax = Math.floor(Hc / m.h);
+        let c, rows, can;
+        if (isFinite(n)) { c = Math.ceil(n / (rowsMax * u)); if (c * m.w > avail) c = Math.floor(avail / m.w); if (c <= 0) continue; can = Math.min(n, c * rowsMax * u); rows = Math.ceil(can / (c * u)) }
+        else { c = Math.floor(avail / m.w); if (c <= 0) continue; rows = rowsMax; can = c * rows * u }
+        const w = c * m.w;
+        if (!best || can > best.can || (can === best.can && (w < best.w || (w === best.w && rows * m.h < best.rows * best.m.h)))) best = { m, c, rows, can, w };
+      }
+      return best;
+    }
     function lay(needs, place) {
-      let y = e; const got = parts.map(() => 0), pls = [];
-      for (const i of order) {
-        let n = needs[i]; if (!n) continue;
-        let best = null;
-        for (const m of opts(i)) {
-          const u = m.members.length, cols = Math.floor(Wc / m.w), per = cols * u; if (!per) continue;
-          const maxRows = Math.floor((top - y) / m.h); if (maxRows <= 0) continue;
-          const rows = Math.min(maxRows, isFinite(n) ? Math.ceil(n / per) : maxRows), can = Math.min(isFinite(n) ? n : Infinity, rows * per);
-          const sc = isFinite(n) ? [-can, rows * m.h, -u] : [-can, rows * m.h, 0];
-          if (!best || sc[0] < best.sc[0] || (sc[0] === best.sc[0] && (sc[1] < best.sc[1] || (sc[1] === best.sc[1] && sc[2] < best.sc[2])))) best = { m, cols, rows, can, sc };
-        }
-        if (!best) continue;
-        const { m, cols } = best; let k = 0;
-        for (let r = 0; r < best.rows && k < best.can; r++) for (let c = 0; c < cols && k < best.can; c++) {
-          const px = e + c * m.w, py = y + r * m.h;
+      let x = e; const got = parts.map(() => 0), pls = [];
+      parts.forEach((p, i) => {
+        const n = needs[i]; if (!n) return;
+        const f = fit(i, n, e + Wc - x); if (!f) return;
+        const { m, c } = f; let k = 0;
+        for (let r = 0; r < f.rows && k < f.can; r++) for (let cc = 0; cc < c && k < f.can; cc++) {
+          const px = x + cc * m.w, py = e + r * m.h;
           if (place) {
             if (S.test(m, px, py) >= 0) continue;
             S.put(m, px, py);
-            for (const q of m.members) { if (k >= best.can) break; pls.push({ id: parts[i].id, x: px * res + q.offx, y: py * res + q.offy, rot: q.rot, angle: parts[i].angle || 0 }); k++ }
-          } else k += Math.min(m.members.length, best.can - k);
+            for (const q of m.members) { if (k >= f.can) break; pls.push({ id: p.id, x: px * res + q.offx, y: py * res + q.offy, rot: q.rot, angle: p.angle || 0 }); k++ }
+          } else k += Math.min(m.members.length, f.can - k);
         }
-        got[i] = k; y += Math.ceil(k / (cols * m.members.length)) * m.h;
-      }
+        got[i] = k; x += f.w;
+      });
       return { got, pls };
     }
     const mode = opt.mode || 'qty'; let needs, sets = 0;
+    const ratio = mode === 'ratio' ? parts.map(p => Math.max(0, Math.round(p.ratio == null ? 1 : p.ratio))) : parts.map(() => 1);
     if (mode === 'qty') needs = parts.map(p => p.qty || 0);
-    else if (mode === 'min') needs = parts.map(p => p.min || 0);
+    else if (mode === 'min') {           // 「至少」先放，最後一個要繼續塞的零件吃掉剩下的寬度
+      const fi = parts.map((p, i) => i).filter(i => parts[i].fill !== false).pop();
+      needs = parts.map((p, i) => i === fi ? Infinity : (p.min || 0));
+      if (fi != null) { const t = lay(needs, false); if (t.got[fi] < (parts[fi].min || 0)) needs[fi] = parts[fi].min || 0 }
+    } else if (parts.length === 1) needs = [Infinity];
+    else if (ratio.every(x => !x)) needs = ratio;
     else {
-      const ratio = mode === 'ratio' ? parts.map(p => Math.max(0, Math.round(p.ratio == null ? 1 : p.ratio))) : parts.map(() => 1);
-      if (parts.length === 1 && mode === 'fill') needs = [Infinity];
-      else {
-        if (ratio.every(x => !x)) needs = ratio;
-        else {
-          let lo = 0, hi = 1;
-          const fits = N => { const t = lay(ratio.map(x => x * N), false); return t.got.every((g, i) => g >= ratio[i] * N) };
-          while (fits(hi) && hi < 1e6) { lo = hi; hi *= 2 }
-          while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid }
-          sets = lo; needs = ratio.map(x => x * lo);
-        }
-      }
+      let lo = 0, hi = 1;
+      const fits = N => { const t = lay(ratio.map(x => x * N), false); return t.got.every((g, i) => g >= ratio[i] * N) };
+      while (fits(hi) && hi < 1e6) { lo = hi; hi *= 2 }
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid }
+      sets = lo; needs = ratio.map(x => x * lo);
     }
-    let { got, pls } = lay(needs, true);
-    if (mode === 'min') {          // 「至少」放完 → 剩下的高度給第一個要繼續塞的零件
-      const fi = parts.findIndex(p => p.fill !== false);
-      if (fi >= 0) { const t = lay(parts.map((p, i) => i === fi ? Infinity : (p.min || 0)), false); if (t.got[fi] > got[fi]) { S.occ.fill(0); const S2 = lay(parts.map((p, i) => i === fi ? Infinity : (p.min || 0)), true); got = S2.got; pls = S2.pls } }
-    }
+    const { got, pls } = lay(needs, true);
     const counts = {}, unplaced = {};
     parts.forEach((p, i) => { counts[p.id] = got[i]; unplaced[p.id] = isFinite(needs[i]) ? Math.max(0, needs[i] - got[i]) : 0 });
-    if (mode === 'ratio' && !sets) { const r = parts.map(p => Math.max(0, Math.round(p.ratio == null ? 1 : p.ratio))); sets = Math.min(...parts.map((p, i) => r[i] ? Math.floor(got[i] / r[i]) : Infinity)); if (!isFinite(sets)) sets = 0 }
     let spread = 0; for (const pl of pls) spread = Math.max(spread, pl.y);
     return { placements: pls, counts, unplaced, sets, total: pls.length, spread };
   }
@@ -422,6 +424,6 @@
     return { minDist: minD, overlap, shapes };
   }
 
-  const api = { nest, compare, planOrder, verify, autoSquare, rasterize, rotPts, bboxOf };
+  const api = { nest, compare, planOrder, rotsOf, verify, autoSquare, rasterize, rotPts, bboxOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Nest = api;
 })(this);
