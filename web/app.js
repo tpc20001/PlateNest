@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.18';
+const VERSION = '0.0.19';
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN };
@@ -143,8 +143,6 @@ function reDxf(fid) {
 
 /* ------------------------------------------------------------ 板材 */
 /** 庫存：沒有「0」，0 或空白＝不限（可以叫貨） */
-/** 單價或庫存真的有改 → 那一格的日期自動填今天（之後還是可以手動改成以前的日期） */
-function stampDate(sh, k, old) { if ((k === 'price' || k === 'stock') && String(old ?? '') !== String(sh[k] ?? '')) { const d = new Date(), p = n => String(n).padStart(2, '0'); sh[k + 'Date'] = `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; return true } }
 function stockVal(e) { const v = Math.floor(num(e.value)); if (!(v > 0)) { e.value = ''; return '' } e.value = v; return v }
 let sheetEdit = false; const sheetSel = new Set(); let reorderT = 0;
 /** 第一頁的板材順序：有勾「比較」的在上面，沒勾的在下面（各自照原本順序）；設定裡不顯示的不列 */
@@ -180,7 +178,7 @@ function drawSheets() {
    </tr>` }).join('');
   $$('#sheets input[data-on]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.on].on = e.checked; save(); clearTimeout(reorderT); reorderT = setTimeout(reorderSheets, 1000) });
   $$('#sheets input[data-s]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.s;
-    const o = s[k]; s[k] = k === 'name' ? e.value : k === 'stock' ? stockVal(e) : k === 'price' ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; stampDate(s, k, o); save() });
+    s[k] = k === 'name' ? e.value : k === 'stock' ? stockVal(e) : k === 'price' ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; save() });
   $$('#sheets input[data-sel]').forEach(e => e.onchange = () => { e.checked ? sheetSel.add(+e.dataset.sel) : sheetSel.delete(+e.dataset.sel); drawSheets() });
   if (ed) {
     $('#seAll').onclick = () => { if (sheetSel.size === S.sheets.length) sheetSel.clear(); else S.sheets.forEach((_, i) => sheetSel.add(i)); drawSheets() };
@@ -558,8 +556,7 @@ function drawSettings() {
     <td><button class="sm ghost" data-sdel="${i}" title="刪除">🗑</button></td></tr>`).join('');
   $$('#setSheets input[data-hide]').forEach(e => e.onchange = () => { S.sheets[+e.dataset.hide].hide = !e.checked; if (S.sheets.every(x => x.hide)) { S.sheets[+e.dataset.hide].hide = false; alert('至少要有一種板材顯示在第一頁') } fixCur(); save(); drawSettings() });
   $$('#setSheets input[data-ss]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i], k = e.dataset.ss;
-    const o = s[k]; s[k] = ['name', 'mat', 'note'].includes(k) ? e.value : k === 'stock' ? stockVal(e) : (k === 'price' || k === 't') ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0;
-    if (stampDate(s, k, o)) { const d = $(`#setSheets input[data-sd="${k}Date"][data-i="${e.dataset.i}"]`); if (d) d.value = s[k + 'Date'] } save() });
+    s[k] = ['name', 'mat', 'note'].includes(k) ? e.value : k === 'stock' ? stockVal(e) : (k === 'price' || k === 't') ? (e.value.trim() === '' ? '' : Math.max(0, num(e.value) || 0)) : num(e.value) || 0; save() });
   $$('#setSheets input[data-sd]').forEach(e => e.onchange = () => { const s = S.sheets[+e.dataset.i]; e.value = s[e.dataset.sd] = fmtDate(e.value); save() });
   $$('#setSheets [data-sdel]').forEach(b => b.onclick = () => { const i = +b.dataset.sdel; if (S.sheets.length < 2) return alert('至少要留一種板材');
     if (!confirm(`刪除板材「${S.sheets[i].name}」？（只是用不到的話，可以把「第一頁顯示」取消就好）`)) return; L(`設定：刪除板材 ${S.sheets[i].name}`); S.sheets.splice(i, 1); fixCur(); save(); drawSettings() });
