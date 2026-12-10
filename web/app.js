@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.32';
+const VERSION = '0.0.33';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -301,6 +301,7 @@ async function showSheet(i) {
 }
 /** ▶ 排版：勾選的板材全部比較 → 自動顯示最好的那種板材的圖 */
 $('#go').onclick = async () => {
+  S.planPick = 0;
   if (!(await compareRun())) return;
   const cap = c => S.cmpRatio ? c.sets : c.count;
   const best = S.compare.filter(c => c.sheet.on !== false && !bannedBy(c.sheet.name).length && cap(c) > 0).sort((a, b) => cap(b) - cap(a))[0];
@@ -310,7 +311,7 @@ $('#go').onclick = async () => {
 };
 /** 網頁版：排完之後慢慢捲到最下面（看得到下載按鈕），1.6 秒、先快後慢 */
 function scrollToEnd(ms = 1600) {
-  const el = document.body.classList.contains('web3') ? $('#out') : $('#wrap > .col:last-child'); if (!el) return;
+  const el = document.body.classList.contains('web3') ? document.scrollingElement : $('#wrap > .col:last-child'); if (!el) return;
   const y0 = el.scrollTop, y1 = el.scrollHeight - el.clientHeight; if (y1 <= y0 + 2) return;
   const t0 = performance.now(), ease = t => 1 - Math.pow(1 - t, 3);
   let stop = false; const cancel = () => { stop = true }; el.addEventListener('touchstart', cancel, { once: true }); el.addEventListener('wheel', cancel, { once: true });
@@ -389,7 +390,7 @@ function drawOut(keepFocus) {
       else dlBlob(makeZip(items.map(it => ({ name: `${layName(it)}.dxf`, data: layoutDxf(it.lay) }))), `PlateNest_DXF_${items.map(layName).map(n => n.replace("PlateNest_", "")).join("+")}.zip`, 'application/zip');
       L(`網頁版：下載 DXF（${items.length} 種板材）`) });
     wrapBtn('#dlPdf', '⬇ 下載 PDF', async () => {
-      const items = await webLays(), plan = items.length && items[0].k ? S.lastPlans[0] : null;
+      const items = await webLays(), plan = items.length && items[0].k ? (S.lastPlans[S.planPick || 0] || S.lastPlans[0]) : null;
       const foot = plan ? `合計：${plan.use.map(x => `${x.name} ×${x.k} 片`).join(' ＋ ')}　→ 做得出 ${plan.cap}${S.cmpUnit || '個'}${plan.extra ? `（多 ${plan.extra}）` : ''}` : '';
       const raw = atob(await layoutPdfMulti(items, { name: 'PlateNest', cust: '', date: nowStr() }, foot)), u8 = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
       dlBlob(u8, (items.length === 1 ? layName(items[0]) : 'PlateNest_' + items.map(layName).map(n => n.replace('PlateNest_', '')).join('+')) + '.pdf', 'application/pdf'); L(`網頁版：下載 PDF（${items.length} 頁）`) });
@@ -398,6 +399,7 @@ function drawOut(keepFocus) {
     const { r, sheet } = S.result, per = S.cmpUnit === '套' ? r.sets : r.total, need = S.cmpNeed || 0;
     exportDlg([{ label: `${sheet.name}`, use: [{ name: sheet.name, k: need > 0 && per ? Math.ceil(need / per) : 1, cap: per }] }, ...plansC()]);
   };
+  $$('#out [data-plan]').forEach(tr => tr.onclick = () => { S.planPick = +tr.dataset.plan; L('選方案 ' + (S.planPick + 1)); $$('#out [data-plan]').forEach(x => { const on = +x.dataset.plan === S.planPick; x.classList.toggle('pick', on); const td = x.firstElementChild, ck = td.querySelector('.ck'); if (on && !ck) td.insertAdjacentHTML('afterbegin', '<b class="ck" style="color:var(--acc)">✔ </b>'); if (!on && ck) ck.remove() }) });
   if ($('#tgExt')) { $('#tgExt').onclick = () => { VIEW.ext = !VIEW.ext; redrawPrev() }; $('#tgOvl').onclick = () => { VIEW.ovl = !VIEW.ovl; redrawPrev() } }
   if ($('#edgeTry')) $('#edgeTry').onclick = () => {
     const sh = S.result.sheet;
@@ -422,9 +424,9 @@ function drawOut(keepFocus) {
 function bannedBy(sheetName) { return S.parts.filter(p => p.use && (S.ban[p.name] || []).includes(sheetName)).map(p => p.name) }
 function planTable(plans, priced, hasMax, u) {
   return `<div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>怎麼下</th><th class="n">片數</th><th class="n">做得出</th><th class="n">多出</th>${priced ? '<th class="n">金額</th>' : ''}${hasMax ? '<th class="n">範圍內</th>' : ''}</tr>
-   ${plans.map((p, i) => `<tr class="${i === 0 ? 'pick' : ''}"><td>${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
+   ${plans.map((p, i) => `<tr class="${i === (S.planPick || 0) ? 'pick' : ''}" data-plan="${i}" style="cursor:pointer"><td>${i === (S.planPick || 0) ? '<b class="ck" style="color:var(--acc)">✔ </b>' : ''}${i === 0 ? '⭐ ' : ''}${p.use.map(x => `${esc(x.name)} <b>×${x.k}</b> <span class="mut">（一片 ${x.cap}）</span>`).join('<br>')}</td>
     <td class="n">${p.sheets}</td><td class="n">${p.cap}</td><td class="n">${p.extra ? '+' + p.extra : '0'}</td>${priced ? `<td class="n">${p.cost.toLocaleString()}</td>` : ''}${hasMax ? `<td class="n">${p.inRange ? '✓' : '<span style="color:var(--warn)">超過</span>'}</td>` : ''}</tr>`).join('')}</table></div>
-   <p class="mut webhide" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
+   <p class="mut" style="font-size:12px">點一列選那個方案（✔），下載 PDF／DXF 就照它。⭐ 是推薦。</p><p class="mut webhide" style="font-size:12.5px">⭐ 第一名。「多出」＝每片都排滿會多做幾${u}（不想多做，最後一片可以不排滿）。${hasMax ? '範圍內的排前面，可以拿給客戶選。' : ''}</p>`;
 }
 /** 右鍵／長按板材那一列：設定某個零件不用這種板材（或恢復） */
 function banMenu(x, y, sheetName) {
@@ -546,7 +548,7 @@ function makeZip(files) {
 }
 /** 網頁版下載：照「怎麼下板」第一名（例如 A 板 ×9 ＋ B 板 ×8），每種板材排一次 → PDF 一種板一頁、DXF 一種板一個檔（好幾個就打包成 ZIP） */
 async function webLays() {
-  const plan = S.cmpNeed && S.lastPlans && S.lastPlans[0];
+  const plan = S.cmpNeed && S.lastPlans && (S.lastPlans[S.planPick || 0] || S.lastPlans[0]);
   if (!plan || !plan.use.length) return [{ lay: S.result, k: 0 }];
   const J = jobFor(), out = [];
   for (const x of plan.use) {
@@ -578,7 +580,7 @@ function dl(text, name, type) { const a = document.createElement('a'); a.href = 
 /* 讓 EXE 知道視窗還開著（關掉視窗 → 程式自己結束） */
 /** 網頁版：手機切到別的 App 再回來，瀏覽器可能把頁面重新載入 → 先把這一筆（零件、結果）存在這個分頁裡，回來時接著用。
  *  自己按「重新整理」還是全新的。分頁關掉就沒了，不會留在手機上。 */
-const SESS_KEYS = ['parts', 'files', 'compare', 'result', 'cmpNeed', 'cmpUnit', 'cmpRatio', 'cmpNeat', 'cur', 'neatLvl', 'lastPlans'];
+const SESS_KEYS = ['parts', 'files', 'compare', 'result', 'cmpNeed', 'cmpUnit', 'cmpRatio', 'cmpNeat', 'cur', 'neatLvl', 'lastPlans', 'planPick'];
 function sessSave(how) {
   if (!WEB || !S.parts.length) { try { sessionStorage.removeItem('pn_sess') } catch (e) { } return }
   const o = { how, t: Date.now() }; for (const k of SESS_KEYS) o[k] = S[k];
@@ -891,7 +893,7 @@ if (WEB) {
   // 手機（窄螢幕）：零件／板材／結果 三塊，中間兩條看不到的分界可以拖
   const A = $('#wrap > .col'), B = $('#wrap > .col:last-child > .card'), gBC = document.createElement('div'); gBC.id = 'gBC'; B.after(gBC);
   const H = { a: 0, b: 0 }, fit = () => { const tot = $('#wrap').clientHeight; { H.a = Math.round(tot * .32); H.b = Math.round(tot * .3) }  /* 手機：三個固定視窗，各自往下滑 */ A.style.flexBasis = H.a + 'px'; B.style.flexBasis = H.b + 'px' };
-  const nar = matchMedia('(max-width:860px)'); addEventListener('resize', () => nar.matches && fit()); const mode = () => { document.body.classList.toggle('web3', nar.matches); if (nar.matches) fit(); else { A.style.flexBasis = B.style.flexBasis = '' } };
+  const nar = matchMedia('(max-width:860px)'); const mode = () => { document.body.classList.toggle('web3', nar.matches); A.style.flexBasis = B.style.flexBasis = '' };   // 手機：一般網頁，整頁往下捲（使用者改回來）
   nar.addEventListener ? nar.addEventListener('change', mode) : nar.addListener(mode); mode();
   let a0 = 0, b0 = 0;
   const lim = v => Math.max(60, Math.min($('#wrap').clientHeight - 140, v));

@@ -238,6 +238,10 @@
 - `VIEW {ext, ovl}`（不存）＋ #tgExt／#tgOvl 切換按鈕；svgLayout 第 6 參數 ov：ext＝零件最大 x/y 進位到 5 的虛線框；ovl＝其他勾的板材從左下角疊（OVL_C 顏色＋名稱），viewBox 用最大的板。PDF 不畫。
 - 使用者確認：重新整理＝全新（不改）。選檔本來就可以複選。
 
+## 3b-29. V0.0.33
+- 手機網頁版拿掉三視窗（web3 只剩加檔小按鈕、角度按鈕、名稱省略），整頁捲；scrollToEnd 在手機捲 document.scrollingElement。
+- 怎麼下板列 `data-plan` 可點，`S.planPick`（#go 重設 0、session 也存）；webLays／PDF 合計照選的方案。✔ 用 `.ck`。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。
