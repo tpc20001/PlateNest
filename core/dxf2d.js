@@ -169,7 +169,10 @@
     for (let k = 0; k < 4 && loops.length > 1; k++) {
       loops.sort((a, b) => Math.abs(area2(b)) - Math.abs(area2(a)));
       const big = loops[0], A = Math.abs(area2(big)), bb = bbox(big);
-      if (!isRect(big) || !loops.slice(1).every(l => inside(l[0], big))) break;
+      if (!isRect(big)) break;
+      const ins = loops.slice(1).filter(l => inside(l[0], big)).length;
+      if (ins < Math.max(1, (loops.length - 1) * 0.8)) break;          // 大部分圖形都在框裡（框外有零星東西也算）
+      if (ins < loops.length - 1) { const n0 = loops.length; loops = [big].concat(loops.slice(1).filter(l => inside(l[0], big))); stat['圖框外的東西'] = (stat['圖框外的東西'] || 0) + n0 - loops.length }
       const rest = loops.slice(1).filter(l => !(isRect(l) && Math.abs(area2(l)) > A * 0.5));      // 裡面那一圈框不算進「填滿多少」
       const fill = rest.reduce((a, l) => a + Math.abs(area2(l)), 0) / A;
       const nextFrame = loops.length > 1 && isRect(loops[1]) && Math.abs(area2(loops[1])) > A * 0.5;
@@ -181,7 +184,8 @@
       const touch = b => Math.abs(b[0] - fb[0]) < eps || Math.abs(b[2] - fb[2]) < eps || Math.abs(b[1] - fb[1]) < eps || Math.abs(b[3] - fb[3]) < eps;
       const before = loops.length, gone = new Set(), R = loops.map((l, i) => isRect(l) ? { i, b: bbox(l) } : null).filter(Boolean);
       const adj = (p, q) => { const ox = Math.min(p[2], q[2]) - Math.max(p[0], q[0]) > -eps, oy = Math.min(p[3], q[3]) - Math.max(p[1], q[1]) > -eps; return ox && oy };   // 相鄰或重疊的格子
-      for (const r of R) if (touch(r.b)) gone.add(r.i);
+      loops.forEach((l, i) => { if (touch(bbox(l))) gone.add(i) });      // 貼著圖框邊的（標題欄、表格，不一定是方的）
+      R.forEach(r => { if (gone.has(r.i)) r.t = 1 });
       for (let grow = true; grow;) { grow = false; for (const r of R) if (!gone.has(r.i) && R.some(q => gone.has(q.i) && adj(r.b, q.b))) { gone.add(r.i); grow = true } }   // 跟標題欄連在一起的格子也算
       loops = loops.filter((l, i) => !gone.has(i));
       if (loops.length < before) stat['標題欄'] = (stat['標題欄'] || 0) + before - loops.length;
@@ -193,9 +197,10 @@
     for (let i = 0; i < info.length; i++) for (let j = i - 1; j >= 0; j--) { if (info[j].a > info[i].a && inside(info[i].l[0], info[j].l)) { parent[i] = j; break } }
     const depth = i => { let d = 0, k = parent[i]; while (k >= 0) { d++; k = parent[k] } return d };
     const parts = [];
+    const under = (k, i) => { for (let q = parent[k]; q >= 0; q = parent[q]) if (q === i) return true; return false };
     info.forEach((it, i) => {
-      if (depth(i) % 2 !== 0) return;
-      const holes = info.map((q, k) => k).filter(k => parent[k] === i);
+      if (depth(i) !== 0) return;      // 只有最外面的當零件；裡面的孔、槽、孔裡的圖案全部留在這個零件裡（排版只看外框）
+      const holes = info.map((q, k) => k).filter(k => under(k, i));
       const mf = opt.minFeature || 0; let small = 0;
       const keepHoles = holes.filter(k => { const b = info[k].bb; const ok = Math.min(b[2] - b[0], b[3] - b[1]) >= mf; if (!ok) small++; return ok });
       parts.push({ name: '', loops: [it.l].concat(keepHoles.map(k => info[k].l)), outer: 0, bbox: it.bb, small, area: it.a });
@@ -211,7 +216,7 @@
     }
     parts.sort((a, b) => b.score - a.score);
     // 太小的（箭頭、記號、字）不要當零件
-    if (parts.length > 1) { const top = parts[0].area, n0 = parts.length; for (let i = parts.length - 1; i > 0; i--) if (parts[i].area < top * 0.005 && parts[i].loops.length === 1) parts.splice(i, 1); if (parts.length < n0) stat['太小的圖形'] = n0 - parts.length }
+    if (parts.length > 1) { const top = parts[0].area, n0 = parts.length; for (let i = parts.length - 1; i > 0; i--) if (parts[i].area < top * 0.005 && (parts[i].loops.length === 1 || frames.length)) parts.splice(i, 1); /* 工程圖（有圖框）裡的小符號就算有洞也不要 */ if (parts.length < n0) stat['太小的圖形'] = n0 - parts.length }
     parts.forEach((p, i) => p.name = parts.length === 1 ? baseName : `${baseName}-${i + 1}`);
     return { parts, layers: Object.values(layers), dropped: stat, open: ch.bad, unit };
   }

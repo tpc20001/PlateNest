@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.35';
+const VERSION = '0.0.37';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,9 +71,47 @@ function addDxf(fid) {
   F.layers = r.layers; F.dropped = r.dropped; F.open = r.open;
   if (!r.parts.length) return alert(`${F.base}：沒找到封閉的外形（線沒有接起來？）`);
   // 工程圖常有好幾個視圖：最大的那個先勾，其他先不勾
-  // 好幾個視圖時：正視圖（有孔、面積最大）先勾；側視圖、等角視圖、其他先不勾（名稱後面標出來）
-  const VN = { iso: '（等角視圖？）', side: '（側視圖？）' };
-  r.parts.forEach((p, i) => S.parts.push(mkPart(fid, Object.assign({}, p, { name: p.name + (r.parts.length > 1 && VN[p.view] ? VN[p.view] : '') }), { use: i === 0 || (p.view === 'main' && p.area > r.parts[0].area * 0.5 && r.parts[0].view === 'main'), small: p.small })));
+  // 一個 DXF 只出一張零件卡：自動挑最像正視圖的輪廓；其他輪廓（側視圖、等角視圖…）點圖片可以換
+  F.cands = r.parts.map(p => ({ loops: p.loops, outer: p.outer, bbox: p.bbox, view: p.view, small: p.small }));
+  const c = F.cands[0]; S.parts.push(mkPart(fid, { name: F.base, loops: c.loops, outer: c.outer, bbox: c.bbox }, { small: c.small, cand: 0 }));
+  if (F.cands.length > 1) { L(`${F.base}：找到 ${F.cands.length} 個輪廓，先用第 1 個（點圖片可以換）`); const np = S.parts[S.parts.length - 1]; setTimeout(() => outlineDlg(np), 300) }
+}
+/** 選輪廓：整張圖（已拿掉尺寸、圖框）畫出來，每個封閉區域可以點：點一下變藍＝要，再點一下取消。可以選好幾個（各變成一個零件） */
+function outlineDlg(p) {
+  const F = S.files[p.fid], C = F.cands || []; if (C.length < 2) return;
+  const sel = new Set(S.parts.filter(q => q.fid === p.fid).map(q => q.cand || 0));
+  let [x0, y0, x1, y1] = [1e18, 1e18, -1e18, -1e18]; for (const c of C) { x0 = Math.min(x0, c.bbox[0]); y0 = Math.min(y0, c.bbox[1]); x1 = Math.max(x1, c.bbox[2]); y1 = Math.max(y1, c.bbox[3]) }
+  const m = Math.max(x1 - x0, y1 - y0) * 0.04, sw = Math.max(x1 - x0, y1 - y0) / 500;
+  const path = c => c.loops.map(l => 'M' + l.map(([x, y]) => `${x.toFixed(2)},${(-y).toFixed(2)}`).join('L') + 'Z').join(' ');
+  const md = document.createElement('div'); md.className = 'modal';
+  md.innerHTML = `<div class="box" style="max-width:900px;width:96vw"><div class="row" style="justify-content:space-between"><h2 style="margin:0">選輪廓</h2><button class="sm" id="olX">✕</button></div>
+   <p class="mut" style="font-size:12.5px;margin:6px 0">尺寸、圖框已經拿掉了。點要排版的區域（變藍＝要，再點一次取消），或用手指／滑鼠拉一個框把它框起來。裡面的孔、槽都會一起帶走，可以選好幾個。</p>
+   <svg class="olSvg" viewBox="${x0 - m} ${-y1 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}">${C.map((c, k) => `<path class="olReg" data-k="${k}" d="${path(c)}" fill-rule="evenodd" stroke-width="${sw}"><title>${(c.bbox[2] - c.bbox[0]).toFixed(1)} × ${(c.bbox[3] - c.bbox[1]).toFixed(1)}，${c.loops.length - 1} 個孔／槽</title></path>`).join('')}</svg>
+   <div class="row" style="justify-content:space-between;margin-top:10px"><span class="mut" id="olInfo"></span><button id="olOk" class="acc">確定</button></div></div>`;
+  document.body.append(md);
+  const mark = () => { $$('.olReg', md).forEach(x => x.classList.toggle('on', sel.has(+x.dataset.k))); $('#olInfo', md).textContent = sel.size ? `選了 ${sel.size} 個：` + [...sel].map(k => { const b = C[k].bbox; return `${(b[2] - b[0]).toFixed(1)}×${(b[3] - b[1]).toFixed(1)}` }).join('、') : '還沒選' };
+  mark();
+  // 點一下＝切換；拉框＝框到（整個在框裡）的區域全部選起來
+  const svg = $('.olSvg', md), pt = e => { const P = svg.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; return P.matrixTransform(svg.getScreenCTM().inverse()) };
+  let d0 = null, box = null;
+  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); d0 = { p: pt(e), x: e.clientX, y: e.clientY, k: e.target.dataset && e.target.dataset.k } };
+  svg.onpointermove = e => { if (!d0) return; if (!box && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 6) return;
+    if (!box) { box = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); box.setAttribute('class', 'olBox'); box.setAttribute('stroke-width', sw * 1.5); svg.append(box) }
+    const q = pt(e); box.setAttribute('x', Math.min(d0.p.x, q.x)); box.setAttribute('y', Math.min(d0.p.y, q.y)); box.setAttribute('width', Math.abs(q.x - d0.p.x)); box.setAttribute('height', Math.abs(q.y - d0.p.y)) };
+  svg.onpointerup = e => { if (!d0) return;
+    if (box) { const q = pt(e), bx0 = Math.min(d0.p.x, q.x), bx1 = Math.max(d0.p.x, q.x), by0 = -Math.max(d0.p.y, q.y), by1 = -Math.min(d0.p.y, q.y);
+      C.forEach((c, k) => { if (c.bbox[0] >= bx0 && c.bbox[2] <= bx1 && c.bbox[1] >= by0 && c.bbox[3] <= by1) sel.add(k) }); box.remove(); box = null }
+    else if (d0.k != null && d0.k !== undefined && d0.k !== '') { const k = +d0.k; sel.has(k) ? sel.delete(k) : sel.add(k) }
+    d0 = null; mark() };
+  const close = () => md.remove(); $('#olX', md).onclick = close; md.onclick = e => { if (e.target === md) close() };
+  $('#olOk', md).onclick = () => {
+    if (!sel.size) return alert('至少點一個區域');
+    const ks = [...sel].sort((a, b) => a - b), base = S.parts.filter(q => q.fid === p.fid), keep = Object.assign({}, p);
+    S.parts = S.parts.filter(q => q.fid !== p.fid || q === p);
+    ks.forEach((k, n) => { const c = C[k], o = { loops: c.loops, outer: c.outer, bbox: c.bbox, small: c.small, cand: k, angle: 0, name: ks.length > 1 ? `${F.base}-${n + 1}` : F.base };
+      if (n === 0) Object.assign(p, o); else { const q = mkPart(p.fid, o, { rots: [...keep.rots], qty: keep.qty, small: c.small, cand: k }); S.parts.splice(S.parts.indexOf(p) + n, 0, q) } });
+    L(`${F.base}：選了 ${ks.length} 個輪廓（第 ${ks.map(k => k + 1).join('、')} 個）`); close(); drawParts();
+  };
 }
 function mkPart(fid, p, extra) {
   return Object.assign({ id: 'p' + (++uid), fid, name: p.name, loops: p.loops, outer: p.outer, bbox: p.bbox, use: true, rots: [0], angle: 0, qty: 1, ratio: 1, min: 0, fill: true }, extra);
@@ -107,7 +145,7 @@ function drawParts() {
   $('#parts').innerHTML = S.parts.map((p, i) => { const [x0, y0, x1, y1] = p.bbox; const F = S.files[p.fid];
     return `<div class="pcard ${p.use ? '' : 'off'}">${thumb(p, true)}
     <div class="row" style="margin-top:6px;justify-content:space-between"><label class="row" style="gap:6px"><input type="checkbox" data-k="use" data-i="${i}" ${p.use ? 'checked' : ''}><b class="pname" title="${esc(p.name)}">${esc(p.name)}</b></label><button class="sm ghost" data-a="rm" data-i="${i}" title="從清單拿掉">✕</button></div>
-    <small class="mut">${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} mm${p.thickness ? '，厚 ' + p.thickness : ''}，${p.loops.length - 1} 個孔／槽${p.small ? `，濾掉 ${p.small} 個小圖形` : ''}</small>
+    <small class="mut">${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} mm${p.thickness ? '，厚 ' + p.thickness : ''}，${p.loops.length - 1} 個孔／槽${p.small ? `，濾掉 ${p.small} 個小圖形` : ''}${F.cands && F.cands.length > 1 ? `<br><a href="#" data-ol="${i}" style="color:var(--acc)">🔍 點圖片換輪廓（圖裡有 ${F.cands.length} 個）</a>` : ''}</small>
     ${(p.ask || []).map(w => `<span class="pill w">❓ ${esc(w)}</span>`).join('')}
     <div class="row" style="margin-top:6px;gap:14px">
       <label class="f">數量<input class="n" data-spin="1" data-min="0" data-k="qty" data-i="${i}" value="${p.qty}" style="width:90px" ${!p.use ? 'disabled' : ''}></label>
@@ -118,6 +156,8 @@ function drawParts() {
     if (e.type === 'checkbox') { p[k] = e.checked; if (k === 'use') drawParts() } else { p[k] = Math.max(0, parseInt(e.value) || 0); } });
   $$('#parts input[data-rot]').forEach(e => e.onchange = () => { const p = S.parts[+e.dataset.i], r = +e.dataset.rot; p.rots = e.checked ? [...new Set([...p.rots, r])].sort((a, b) => a - b) : p.rots.filter(x => x !== r); L(`${p.name}：可以轉 ${(p.rots.length ? p.rots : [0]).join('／')}°`); drawParts() });
   spinify($('#parts'));
+  $$('#parts [data-ol]').forEach(a => a.onclick = e => { e.preventDefault(); outlineDlg(S.parts[+a.dataset.ol]) });
+  $$('#parts .pcard .pv').forEach((v, i) => { const p = S.parts[i], F = S.files[p.fid]; if (F.cands && F.cands.length > 1) { v.style.cursor = 'pointer'; v.onclick = () => outlineDlg(p) } });
   $$('#parts button[data-a]').forEach(b => b.onclick = () => { const i = +b.dataset.i, p = S.parts[i], a = b.dataset.a;
     if (a === 'rm') { L(`拿掉零件 ${p.name}`); S.parts.splice(i, 1) }
     if (a === 'ang') return angleDlg(p);
