@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.39';
+const VERSION = '0.0.40';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -107,7 +107,7 @@ function outlineDlg(p) {
   const md = document.createElement('div'); md.className = 'modal';
   md.innerHTML = `<div class="box" style="max-width:900px;width:96vw"><div class="row" style="justify-content:space-between"><h2 style="margin:0">選輪廓</h2><button class="sm" id="olX">✕</button></div>
    <p class="mut" style="font-size:12.5px;margin:6px 0">尺寸、圖框已經拿掉了。點要排版的區域（變藍＝要，再點一次取消），或用手指／滑鼠拉一個框把它框起來。裡面的孔、槽都會一起帶走，可以選好幾個。</p>
-   <svg class="olSvg" viewBox="${x0 - m} ${-y1 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}">${C.map((c, k) => `<path class="olReg" data-k="${k}" d="${path(c)}" fill-rule="evenodd" stroke-width="${sw}"><title>${(c.bbox[2] - c.bbox[0]).toFixed(1)} × ${(c.bbox[3] - c.bbox[1]).toFixed(1)}，${c.loops.length - 1} 個孔／槽</title></path>`).join('')}</svg>
+   <svg class="olSvg" viewBox="${x0 - m} ${-y1 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}">${C.map((c, k) => [c, k]).sort((a, b) => (b[0].bbox[2] - b[0].bbox[0]) * (b[0].bbox[3] - b[0].bbox[1]) - (a[0].bbox[2] - a[0].bbox[0]) * (a[0].bbox[3] - a[0].bbox[1])).map(([c, k]) => `<path class="olReg" data-k="${k}" d="${path(c)}" fill-rule="evenodd" stroke-width="${sw}"><title>${(c.bbox[2] - c.bbox[0]).toFixed(1)} × ${(c.bbox[3] - c.bbox[1]).toFixed(1)}，${c.loops.length - 1} 個孔／槽</title></path>`).join('')}</svg>
    <div class="row" style="justify-content:space-between;margin-top:10px;gap:6px"><div class="row" style="gap:4px"><button class="sm" id="olIn" title="放大">＋</button><button class="sm" id="olOut" title="縮小">－</button><button class="sm" id="olFit" title="看全部">⟲</button><button class="sm tog" id="olPan" title="開著時拖曳＝移動畫面">✋ 移動</button></div><span class="mut" id="olInfo" style="flex:1;text-align:center"></span><button id="olOk" class="acc">確定</button></div>
    <p class="mut" style="font-size:11.5px;margin:4px 0 0">放大縮小：＋／－、滑鼠滾輪、兩隻手指捏；放大後在空白處拖＝移動畫面（或兩隻手指拖、或按「✋ 移動」）</p></div>`;
   document.body.append(md);

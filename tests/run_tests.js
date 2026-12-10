@@ -91,6 +91,9 @@ ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 &&
 // 圖框不是方的（框線跟標題欄接在一起，有缺角）→ 也要拿掉，標題欄格子也拿掉
 { const D2 = require('../core/dxf2d.js'); const r = D2.loadDxf(fs.readFileSync(__dirname + '/A4_notched_frame.dxf', 'latin1'), 'N'); const p = r.parts[0];
   ok('DXF 缺角圖框：拿掉框和標題欄，正視圖排第一', Math.round(p.bbox[2] - p.bbox[0]) === 100 && Math.round(p.bbox[3] - p.bbox[1]) === 60 && r.parts.length === 3, r.parts.map(q => q.view + ' ' + Math.round(q.bbox[2] - q.bbox[0]) + '×' + Math.round(q.bbox[3] - q.bbox[1])).join('、')) }
+// 認不出來的怪圖框（不是紙張大小、不是方的）：裡面有孔的零件要排第一
+{ const D2 = require('../core/dxf2d.js'); const r = D2.loadDxf(fs.readFileSync(__dirname + '/odd_frame.dxf', 'latin1'), 'O'); const p = r.parts[0];
+  ok('DXF 怪圖框：自動選裡面的零件', Math.round(p.bbox[2] - p.bbox[0]) === 120 && p.loops.length === 4, r.parts.map(q => q.view + ' ' + Math.round(q.bbox[2] - q.bbox[0]) + '×' + Math.round(q.bbox[3] - q.bbox[1])).join('、')) }
 // 客戶的 Pro/E 工程圖（A3、尺寸、標題欄、側視圖）→ 抓出跟他手挑的一樣：109×67、9 個孔
 { const D2 = require('../core/dxf2d.js'); const r = D2.loadDxf(fs.readFileSync(__dirname + '/ProE_A3_h_bar.dxf', 'latin1'), 'H'); const p = r.parts[0];
   ok('DXF Pro/E A3 工程圖：抓出正視圖 109×67，裡面 17 個孔／圖案全部保留', Math.round(p.bbox[2] - p.bbox[0]) === 109 && Math.round(p.bbox[3] - p.bbox[1]) === 67 && p.loops.length === 18 && r.parts.filter(q => q.view === 'main').length === 1, r.parts.map(q => q.view + ' ' + Math.round(q.bbox[2] - q.bbox[0]) + '×' + Math.round(q.bbox[3] - q.bbox[1]) + ' 孔' + (q.loops.length - 1)).join('、')) }

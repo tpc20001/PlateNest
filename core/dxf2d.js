@@ -210,7 +210,14 @@
       const holes = info.map((q, k) => k).filter(k => under(k, i));
       const mf = opt.minFeature || 0; let small = 0;
       const keepHoles = holes.filter(k => { const b = info[k].bb; const ok = Math.min(b[2] - b[0], b[3] - b[1]) >= mf; if (!ok) small++; return ok });
-      parts.push({ name: '', loops: [it.l].concat(keepHoles.map(k => info[k].l)), outer: 0, bbox: it.bb, small, area: it.a });
+      parts.push({ name: '', loops: [it.l].concat(keepHoles.map(k => info[k].l)), outer: 0, bbox: it.bb, small, area: it.a, idx: i });
+    });
+    // 保險：如果外面那個其實是沒認出來的圖框，框裡面「自己還有孔」的形狀也要能選 → 也列成候選（nested）
+    info.forEach((it, i) => {
+      if (depth(i) !== 1) return;
+      const kids = info.map((q, k) => k).filter(k => under(k, i)); if (!kids.length) return;
+      let host = parent[i]; if (it.a < info[host].a * 0.03) return;      // 太小的（孔裡的同心圓）不算
+      parts.push({ name: '', loops: [it.l].concat(kids.map(k => info[k].l)), outer: 0, bbox: it.bb, small: 0, area: it.a, nested: parent[i] });
     });
     // 視圖判斷：等角視圖（很多 30°／150° 的邊）、側視圖（很扁、沒有孔）→ 不是要排的外形；有孔、面積大的是正視圖
     for (const p of parts) {
@@ -221,6 +228,12 @@
       p.view = tot && iso / tot > 0.35 ? 'iso' : (Math.min(w, h) / Math.max(w, h) < 0.12 && holes === 0) ? 'side' : 'main';
       p.score = p.area * (p.view === 'main' ? 1 : 0.01) * (1 + Math.min(holes, 10) * 0.05);
     }
+    // 外面那個如果「大到像整張圖／紙張大小」又包著有孔的形狀 → 它多半是圖框，讓裡面的形狀排前面
+    let G = [1e18, 1e18, -1e18, -1e18]; for (const p of parts) G = [Math.min(G[0], p.bbox[0]), Math.min(G[1], p.bbox[1]), Math.max(G[2], p.bbox[2]), Math.max(G[3], p.bbox[3])];
+    for (const p of parts) if (p.nested == null && parts.some(q => q.nested === p.idx)) {
+      const b = p.bbox, whole = Math.abs(b[0] - G[0]) + Math.abs(b[1] - G[1]) + Math.abs(b[2] - G[2]) + Math.abs(b[3] - G[3]) < 0.03 * Math.max(G[2] - G[0], G[3] - G[1]);
+      if (paper(b) || whole) { p.score *= 1e-4; p.view = 'frame' } }
+    for (const p of parts) if (p.nested != null) { const host = parts.find(q => q.idx === p.nested); if (!host || host.view !== 'frame') p.score *= 0.05 }   // 外面不是圖框時，裡面的形狀只是備選
     parts.sort((a, b) => b.score - a.score);
     // 太小的（箭頭、記號、字）不要當零件
     if (parts.length > 1) { const top = parts[0].area, n0 = parts.length; for (let i = parts.length - 1; i > 0; i--) if (parts[i].area < top * 0.005 && (parts[i].loops.length === 1 || frames.length)) parts.splice(i, 1); /* 工程圖（有圖框）裡的小符號就算有洞也不要 */ if (parts.length < n0) stat['太小的圖形'] = n0 - parts.length }
