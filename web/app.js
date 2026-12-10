@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.34';
+const VERSION = '0.0.35';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -240,9 +240,10 @@ $('#neat').oninput = () => { S.neatLvl = NEAT_MAP[+$('#neat').value]; LS.set('ne
 $$('#neatLbl span').forEach((x, i) => x.onclick = () => { S.neatLvl = NEAT_MAP[i]; LS.set('neatLvl', S.neatLvl); drawNeat() });
 drawNeat();
 const spHint = () => { const t = num($('#tool').value), s = num($('#sp').value); $('#spHint').textContent = s < t + 0.3 ? `⚠ 間距 ${s} 比刀具 ${t} 加 0.3 還小，相鄰的零件刀路會互相切到` : `零件邊到邊至少 ${s} mm（刀 ${t} 走中間，兩邊各留 ${((s - t) / 2).toFixed(2)}）` };
-$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = num($('#sp').value) || 3; save(); spHint() };
+$('#tool').oninput = $('#sp').oninput = () => { S.tool = num($('#tool').value) || 1.49; S.sp = WEB ? +(S.tool * 1.05).toFixed(2) : num($('#sp').value) || 3; if (WEB) $('#sp').value = S.sp; save(); spHint() };
 if (WEB) {      // 網頁版：刀具、間距搬到整齊拉桿右邊（同一列）；「＋ 板材」改成表格最後一列
-  $('#tool').closest('label').firstChild.textContent = '刀具'; $('#sp').closest('label').firstChild.textContent = '間距';
+  $('#tool').closest('label').firstChild.textContent = '刀具直徑'; $('#sp').closest('label').style.display = 'none';      // 使用者：只設刀具，間距＝刀具直徑×1.05
+  S.sp = +(S.tool * 1.05).toFixed(2); $('#sp').value = S.sp;
   const row = $('#go').parentElement; row.classList.add('goRow'); row.append($('#tool').closest('label'), $('#sp').closest('label'));
   $('#addSheet').parentElement.style.display = 'none';
 }
