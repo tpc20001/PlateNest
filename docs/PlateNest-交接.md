@@ -257,6 +257,10 @@
 - dxf2d：只有 depth 0 當零件，所有子孫 loop 都放進 loops（細節全留，排版只用 outer）。
 - app：addDxf 只建一張卡（F.cands＝所有輪廓，p.cand），>1 個輪廓自動 `outlineDlg`：整張圖 SVG，`.olReg` 點選切換、拉框（pointer capture，框內 bbox 全包的加入）；選多個＝多張卡（-1、-2）。卡片圖片／「🔍 點圖片換輪廓」再開。
 
+## 3b-33. V0.0.38
+- load()：只收 dxf/step/stp、≤60MB、內容要有 SECTION／ISO-10303-21；讀檔改 `parseBg()`（web/parse.js worker，30 秒逾時 terminate）；不合理形狀（<0.1、>10m、NaN）丟；失敗一次 alert 列出。thumb 包 try。
+- outlineDlg：viewBox 縮放（＋－⟲、滾輪、雙指捏）、移動（放大後空白處拖、雙指拖、✋ 模式）；沒放大時拖＝框選。
+
 ## 3c. 之後：V1.0.0 客戶正式版（使用者先交代，記住）
 - V1.0.0 是大改版。要做一個**完整的電腦版**，**不連手機**，是要**發售給客戶**的。
 - 對使用者來說叫 **Light 版**，對客戶來說就是**正式版**。

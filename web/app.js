@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.37';
+const VERSION = '0.0.38';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,28 +46,49 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove('hot'); load([...
 function readLatin1(file) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsText(file, 'ISO-8859-1') }) }
 let uid = 0;
 async function load(files) {
+  const bad = [];
   for (const f of files) {
     const ext = f.name.split('.').pop().toLowerCase(), base = f.name.replace(/\.[^.]+$/, '');
     L(`讀檔：${f.name}（${(f.size / 1024).toFixed(0)} KB）`); busy(`讀 ${f.name}…`);
     if (window.LOGX) await LOGX.flush();                       // 先把 LOG 存到電腦，萬一卡住也知道卡在哪個檔
     await new Promise(r => setTimeout(r, 30));
+    // 防呆：不是 STEP／DXF、太大、內容不對 → 跳過，不要讓整個畫面掛掉
+    if (!['dxf', 'step', 'stp'].includes(ext)) { L(`跳過 ${f.name}：不是 STEP／DXF`, 'err'); bad.push(`${f.name}（不是 STEP／DXF 檔）`); continue }
+    if (f.size > 60 * 1024 * 1024) { L(`跳過 ${f.name}：太大`, 'err'); bad.push(`${f.name}（檔案太大，超過 60 MB）`); continue }
     const text = await readLatin1(f); const fid = 'f' + (++uid); const t0 = performance.now(); const n0 = S.parts.length;
+    if (ext === 'dxf' ? !/\bSECTION\b/.test(text.slice(0, 200000)) : !/ISO-10303-21/.test(text.slice(0, 2000))) { L(`跳過 ${f.name}：內容不是 ${ext.toUpperCase()}`, 'err'); bad.push(`${f.name}（內容看起來不是 ${ext === 'dxf' ? 'DXF' : 'STEP'}，可能是壞掉或改了副檔名）`); continue }
     try {
-      if (ext === 'dxf') { S.files[fid] = { kind: 'dxf', text, base, opt: { minFeature: 0, scale: 1 } }; addDxf(fid) }
-      else { S.files[fid] = { kind: 'step', text, base }; addStep(fid) }
+      const kind = ext === 'dxf' ? 'dxf' : 'step', opt = kind === 'dxf' ? { minFeature: 0, scale: 1 } : {};
+      const pr = await parseBg(kind, text, base, opt, 30000);
+      if (kind === 'dxf') { S.files[fid] = { kind, text, base, opt }; addDxf(fid, pr) }
+      else { S.files[fid] = { kind, text, base }; addStep(fid, null, pr) }
       for (const p of S.parts.slice(n0)) L(`  → ${p.name}：${p.loops.length} 個圖形（外框 ${p.loops[p.outer].length} 點）、${(p.bbox[2] - p.bbox[0]).toFixed(1)}×${(p.bbox[3] - p.bbox[1]).toFixed(1)} mm${p.thickness ? '、厚 ' + p.thickness : ''}${(p.warnings || []).length ? '；' + p.warnings.join('；') : ''}${(p.ask || []).length ? '；要確認：' + p.ask.join('；') : ''}`);
       L(`  讀好了（${Math.round(performance.now() - t0)} ms，${S.parts.length - n0} 個零件）`);
-    } catch (err) { L(`${f.name} 讀不懂：${err && err.stack || err}`, 'err'); alert(`${f.name} 讀不懂：${err}`) }
+      // 讀出來的形狀不合理（沒有大小、超大、壞掉的數字）→ 不要
+      const odd = S.parts.slice(n0).filter(p => { const w = p.bbox[2] - p.bbox[0], h = p.bbox[3] - p.bbox[1]; return !(w > 0.1 && h > 0.1 && w < 10000 && h < 10000) || p.loops.some(l => l.some(([x, y]) => !isFinite(x) || !isFinite(y))) });
+      if (odd.length) { S.parts = S.parts.filter(p => !odd.includes(p)); bad.push(`${f.name}（有 ${odd.length} 個形狀大小不合理，沒加進來）`) }
+    } catch (err) { L(`${f.name} 讀不懂：${err && err.stack || err}`, 'err'); S.parts.length = n0; delete S.files[fid]; bad.push(`${f.name}（讀不懂：${String(err && err.message || err).slice(0, 80)}）`) }
   }
-  busy(); drawParts();
+  busy(); try { drawParts() } catch (e) { L('畫零件出錯：' + (e && e.stack || e), 'err') }
+  if (bad.length) alert('這些檔案沒有加進來：\n' + bad.join('\n'));
 }
-function addStep(fid, orient) {
-  const F = S.files[fid]; const ps = Step2D.loadStep(F.text, F.base, { orient: orient || {} });
+/** 在背景讀檔；超過時間（怪檔案）就停掉、丟錯誤。背景開不起來就直接在畫面讀 */
+function parseBg(kind, text, base, opt, ms) {
+  return new Promise((ok, no) => {
+    let w; try { w = new Worker('parse.js') } catch (e) { try { ok(kind === 'dxf' ? Dxf2D.loadDxf(text, base, opt) : Step2D.loadStep(text, base, opt)) } catch (err) { no(err) } return }
+    const t = setTimeout(() => { w.terminate(); no(new Error(`讀了 ${ms / 1000} 秒還讀不完，可能是很怪或很複雜的檔`)) }, ms);
+    w.onmessage = e => { clearTimeout(t); w.terminate(); e.data.ok ? ok(e.data.r) : no(new Error(e.data.message)) };
+    w.onerror = e => { clearTimeout(t); w.terminate(); no(new Error(e.message || '讀檔出錯')) };
+    w.postMessage({ kind, text, base, opt });
+  });
+}
+function addStep(fid, orient, pre) {
+  const F = S.files[fid]; const ps = pre || Step2D.loadStep(F.text, F.base, { orient: orient || {} });
   if (!ps.length) return alert(`${F.base}：找不到板件`);
   for (const p of ps) S.parts.push(mkPart(fid, p, { thickness: p.thickness, warnings: p.warnings, ask: p.ask, axes: p.axes, axis: p.axis, flipped: p.flipped, solid: p.solid }));
 }
-function addDxf(fid) {
-  const F = S.files[fid]; const r = Dxf2D.loadDxf(F.text, F.base, F.opt);
+function addDxf(fid, pre) {
+  const F = S.files[fid]; const r = pre || Dxf2D.loadDxf(F.text, F.base, F.opt);
   F.layers = r.layers; F.dropped = r.dropped; F.open = r.open;
   if (!r.parts.length) return alert(`${F.base}：沒找到封閉的外形（線沒有接起來？）`);
   // 工程圖常有好幾個視圖：最大的那個先勾，其他先不勾
@@ -87,18 +108,38 @@ function outlineDlg(p) {
   md.innerHTML = `<div class="box" style="max-width:900px;width:96vw"><div class="row" style="justify-content:space-between"><h2 style="margin:0">選輪廓</h2><button class="sm" id="olX">✕</button></div>
    <p class="mut" style="font-size:12.5px;margin:6px 0">尺寸、圖框已經拿掉了。點要排版的區域（變藍＝要，再點一次取消），或用手指／滑鼠拉一個框把它框起來。裡面的孔、槽都會一起帶走，可以選好幾個。</p>
    <svg class="olSvg" viewBox="${x0 - m} ${-y1 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}">${C.map((c, k) => `<path class="olReg" data-k="${k}" d="${path(c)}" fill-rule="evenodd" stroke-width="${sw}"><title>${(c.bbox[2] - c.bbox[0]).toFixed(1)} × ${(c.bbox[3] - c.bbox[1]).toFixed(1)}，${c.loops.length - 1} 個孔／槽</title></path>`).join('')}</svg>
-   <div class="row" style="justify-content:space-between;margin-top:10px"><span class="mut" id="olInfo"></span><button id="olOk" class="acc">確定</button></div></div>`;
+   <div class="row" style="justify-content:space-between;margin-top:10px;gap:6px"><div class="row" style="gap:4px"><button class="sm" id="olIn" title="放大">＋</button><button class="sm" id="olOut" title="縮小">－</button><button class="sm" id="olFit" title="看全部">⟲</button><button class="sm tog" id="olPan" title="開著時拖曳＝移動畫面">✋ 移動</button></div><span class="mut" id="olInfo" style="flex:1;text-align:center"></span><button id="olOk" class="acc">確定</button></div>
+   <p class="mut" style="font-size:11.5px;margin:4px 0 0">放大縮小：＋／－、滑鼠滾輪、兩隻手指捏；放大後在空白處拖＝移動畫面（或兩隻手指拖、或按「✋ 移動」）</p></div>`;
   document.body.append(md);
   const mark = () => { $$('.olReg', md).forEach(x => x.classList.toggle('on', sel.has(+x.dataset.k))); $('#olInfo', md).textContent = sel.size ? `選了 ${sel.size} 個：` + [...sel].map(k => { const b = C[k].bbox; return `${(b[2] - b[0]).toFixed(1)}×${(b[3] - b[1]).toFixed(1)}` }).join('、') : '還沒選' };
   mark();
   // 點一下＝切換；拉框＝框到（整個在框裡）的區域全部選起來
   const svg = $('.olSvg', md), pt = e => { const P = svg.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; return P.matrixTransform(svg.getScreenCTM().inverse()) };
+  // 放大縮小、移動：改 viewBox
+  const VB0 = svg.getAttribute('viewBox').split(' ').map(Number); let vb = VB0.slice(), pan = false;
+  const setVB = () => svg.setAttribute('viewBox', vb.join(' '));
+  const zoom = (f, cx, cy) => { if (cx == null) { cx = vb[0] + vb[2] / 2; cy = vb[1] + vb[3] / 2 } const nw = Math.min(VB0[2] * 1.5, Math.max(VB0[2] / 40, vb[2] / f)), k = nw / vb[2]; vb = [cx - (cx - vb[0]) * k, cy - (cy - vb[1]) * k, nw, vb[3] * k]; setVB() };
+  $('#olIn', md).onclick = () => zoom(1.5); $('#olOut', md).onclick = () => zoom(1 / 1.5); $('#olFit', md).onclick = () => { vb = VB0.slice(); setVB() };
+  $('#olPan', md).onclick = () => { pan = !pan; $('#olPan', md).classList.toggle('on', pan) };
+  svg.onwheel = e => { e.preventDefault(); const q = pt(e); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, q.x, q.y) };
+  const P = new Map(); let pinch = null;
   let d0 = null, box = null;
-  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); d0 = { p: pt(e), x: e.clientX, y: e.clientY, k: e.target.dataset && e.target.dataset.k } };
-  svg.onpointermove = e => { if (!d0) return; if (!box && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 6) return;
+  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (P.size === 2) { if (box) { box.remove(); box = null } const [a, b] = [...P.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, vb: vb.slice() }; d0 = null; return }
+    d0 = { p: pt(e), x: e.clientX, y: e.clientY, k: e.target.dataset && e.target.dataset.k, vb: vb.slice() } };
+  const pxs = () => vb[2] / svg.getBoundingClientRect().width;      // 一個螢幕點＝幾 mm
+  svg.onpointermove = e => { if (P.has(e.pointerId)) P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      vb = pinch.vb.slice(); const s0 = pxs(); vb[0] -= (cx - pinch.cx) * s0; vb[1] -= (cy - pinch.cy) * s0; setVB();
+      const r = svg.getBoundingClientRect(), q = pt({ clientX: cx, clientY: cy }); zoom(d / pinch.d, q.x, q.y); return }
+    if (!d0) return;
+    if (d0.pan == null) { if (Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 6) return; d0.pan = pan || (vb[2] < VB0[2] * 0.98 && (d0.k == null || d0.k === '')) }   // 放大後在空白處拖＝移動畫面
+    if (d0.pan) { const s0 = d0.vb[2] / svg.getBoundingClientRect().width; vb = [d0.vb[0] - (e.clientX - d0.x) * s0, d0.vb[1] - (e.clientY - d0.y) * s0, d0.vb[2], d0.vb[3]]; setVB(); d0.moved = true; return }
+    if (!box && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) < 6) return;
     if (!box) { box = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); box.setAttribute('class', 'olBox'); box.setAttribute('stroke-width', sw * 1.5); svg.append(box) }
     const q = pt(e); box.setAttribute('x', Math.min(d0.p.x, q.x)); box.setAttribute('y', Math.min(d0.p.y, q.y)); box.setAttribute('width', Math.abs(q.x - d0.p.x)); box.setAttribute('height', Math.abs(q.y - d0.p.y)) };
-  svg.onpointerup = e => { if (!d0) return;
+  svg.onpointercancel = e => { P.delete(e.pointerId); if (P.size < 2) pinch = null };
+  svg.onpointerup = e => { P.delete(e.pointerId); if (pinch) { if (P.size < 2) pinch = null; return } if (!d0) return; if (d0.pan && d0.moved) { d0 = null; return }
     if (box) { const q = pt(e), bx0 = Math.min(d0.p.x, q.x), bx1 = Math.max(d0.p.x, q.x), by0 = -Math.max(d0.p.y, q.y), by1 = -Math.min(d0.p.y, q.y);
       C.forEach((c, k) => { if (c.bbox[0] >= bx0 && c.bbox[2] <= bx1 && c.bbox[1] >= by0 && c.bbox[3] <= by1) sel.add(k) }); box.remove(); box = null }
     else if (d0.k != null && d0.k !== undefined && d0.k !== '') { const k = +d0.k; sel.has(k) ? sel.delete(k) : sel.add(k) }
@@ -133,7 +174,8 @@ function drawTarget() {
   if ($('#tgtMin')) { $('#tgtMin').oninput = $('#tgtMax').oninput = on; spinify($('#tgtBox')) }
 }
 /** 小圖：照現在的角度轉好，上下左右置中 */
-function thumb(p, big) {
+function thumb(p, big) { try { return thumb0(p, big) } catch (e) { return `<svg viewBox="0 0 100 40"><text x="50" y="24" text-anchor="middle" font-size="10" fill="#c4cdd8">（畫不出來）</text></svg>` } }
+function thumb0(p, big) {
   const R = p.loops.map(l => Nest.rotPts(l, +p.angle || 0)), [x0, y0, x1, y1] = Nest.bboxOf(R[p.outer]);
   const w = big ? 400 : 78, h = big ? Math.max(120, Math.min(240, 400 * (y1 - y0) / (x1 - x0 || 1) + 20)) : 62, k = Math.min((w - 8) / (x1 - x0 || 1), (h - 8) / (y1 - y0 || 1)), ox = (w - (x1 - x0) * k) / 2, oy = (h - (y1 - y0) * k) / 2;
   return `<svg viewBox="0 0 ${w} ${h}" ${big ? 'class="pv"' : ''}>${R.map((l, i) => `<polygon points="${l.map(([x, y]) => `${((x - x0) * k + ox).toFixed(1)},${(h - oy - (y - y0) * k).toFixed(1)}`).join(' ')}" fill="${i === p.outer ? '#c4cdd822' : 'none'}" stroke="#c4cdd8" stroke-width="${big ? 1.3 : .8}"/>`).join('')}</svg>`;
