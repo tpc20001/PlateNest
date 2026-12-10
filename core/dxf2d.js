@@ -161,13 +161,30 @@
     const closed = polys.filter(p => p.closed).map(p => p.pts);
     const ch = chain(polys.filter(p => !p.closed), join * unit * sc);
     let loops = closed.concat(ch.loops).filter(l => l.length >= 3 && Math.abs(area2(l)) > 1e-6);
-    // 圖框：最大的、是長方形、包住其他全部 → 丟掉（可能有內外兩層框）
-    for (let k = 0; k < 2 && loops.length > 1; k++) {
+    // 圖框：最大的、是長方形、包住其他全部 → 丟掉（常有內外兩層框，例如 A4 297×210 外框＋裡面一圈）
+    const isRect = l => { const b = bbox(l); return Math.abs(Math.abs(area2(l)) - (b[2] - b[0]) * (b[3] - b[1])) < 2e-3 * (b[2] - b[0]) * (b[3] - b[1]) };
+    const PAPER = [[297, 210], [420, 297], [594, 420], [841, 594], [1189, 841], [279.4, 215.9], [431.8, 279.4], [210, 148]];
+    const paper = b => { const w = Math.max(b[2] - b[0], b[3] - b[1]), h = Math.min(b[2] - b[0], b[3] - b[1]); return PAPER.some(([pw, ph]) => [1, 2, 5, 10].some(k => Math.abs(w - pw * k) < pw * k * 0.04 && Math.abs(h - ph * k) < ph * k * 0.04)) };
+    const frames = [];
+    for (let k = 0; k < 4 && loops.length > 1; k++) {
       loops.sort((a, b) => Math.abs(area2(b)) - Math.abs(area2(a)));
-      const big = loops[0], bb = bbox(big); const rect = Math.abs(Math.abs(area2(big)) - (bb[2] - bb[0]) * (bb[3] - bb[1])) < 1e-3 * (bb[2] - bb[0]) * (bb[3] - bb[1]);
-      const all = loops.slice(1).every(l => inside(l[0], big));
-      const fill = loops.slice(1).reduce((a, l) => a + Math.abs(area2(l)), 0) / Math.abs(area2(big));
-      if (rect && all && loops.length > 2 && fill < 0.5) { loops.shift(); stat['圖框'] = (stat['圖框'] || 0) + 1 } else break;
+      const big = loops[0], A = Math.abs(area2(big)), bb = bbox(big);
+      if (!isRect(big) || !loops.slice(1).every(l => inside(l[0], big))) break;
+      const rest = loops.slice(1).filter(l => !(isRect(l) && Math.abs(area2(l)) > A * 0.5));      // 裡面那一圈框不算進「填滿多少」
+      const fill = rest.reduce((a, l) => a + Math.abs(area2(l)), 0) / A;
+      const nextFrame = loops.length > 1 && isRect(loops[1]) && Math.abs(area2(loops[1])) > A * 0.5;
+      if (paper(bb) || nextFrame || (loops.length > 2 && fill < 0.5)) { frames.push(bb); loops.shift(); stat['圖框'] = (stat['圖框'] || 0) + 1 } else break;
+    }
+    // 標題欄、表格：貼著圖框邊的長方形格子 → 丟掉
+    if (frames.length) {
+      const fb = frames[frames.length - 1], fw = fb[2] - fb[0], fh = fb[3] - fb[1], eps = Math.max(fw, fh) * 0.01;
+      const touch = b => Math.abs(b[0] - fb[0]) < eps || Math.abs(b[2] - fb[2]) < eps || Math.abs(b[1] - fb[1]) < eps || Math.abs(b[3] - fb[3]) < eps;
+      const before = loops.length, gone = new Set(), R = loops.map((l, i) => isRect(l) ? { i, b: bbox(l) } : null).filter(Boolean);
+      const adj = (p, q) => { const ox = Math.min(p[2], q[2]) - Math.max(p[0], q[0]) > -eps, oy = Math.min(p[3], q[3]) - Math.max(p[1], q[1]) > -eps; return ox && oy };   // 相鄰或重疊的格子
+      for (const r of R) if (touch(r.b)) gone.add(r.i);
+      for (let grow = true; grow;) { grow = false; for (const r of R) if (!gone.has(r.i) && R.some(q => gone.has(q.i) && adj(r.b, q.b))) { gone.add(r.i); grow = true } }   // 跟標題欄連在一起的格子也算
+      loops = loops.filter((l, i) => !gone.has(i));
+      if (loops.length < before) stat['標題欄'] = (stat['標題欄'] || 0) + before - loops.length;
     }
     // 分組：外框＝沒有被別人包住的；孔＝被包一層的；被包兩層的（孔裡的島）另外當零件
     const info = loops.map(l => ({ l, a: Math.abs(area2(l)), bb: bbox(l) }));
@@ -183,7 +200,18 @@
       const keepHoles = holes.filter(k => { const b = info[k].bb; const ok = Math.min(b[2] - b[0], b[3] - b[1]) >= mf; if (!ok) small++; return ok });
       parts.push({ name: '', loops: [it.l].concat(keepHoles.map(k => info[k].l)), outer: 0, bbox: it.bb, small, area: it.a });
     });
-    parts.sort((a, b) => b.area - a.area);
+    // 視圖判斷：等角視圖（很多 30°／150° 的邊）、側視圖（很扁、沒有孔）→ 不是要排的外形；有孔、面積大的是正視圖
+    for (const p of parts) {
+      const L = p.loops[0]; let iso = 0, tot = 0;
+      for (let i = 0; i < L.length; i++) { const a = L[i], b = L[(i + 1) % L.length], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!d) continue; tot += d;
+        const ang = ((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) + 360) % 180; if (Math.abs(ang - 30) < 3 || Math.abs(ang - 150) < 3) iso += d }
+      const w = p.bbox[2] - p.bbox[0], h = p.bbox[3] - p.bbox[1], holes = p.loops.length - 1;
+      p.view = tot && iso / tot > 0.35 ? 'iso' : (Math.min(w, h) / Math.max(w, h) < 0.12 && holes === 0) ? 'side' : 'main';
+      p.score = p.area * (p.view === 'main' ? 1 : 0.01) * (1 + Math.min(holes, 10) * 0.05);
+    }
+    parts.sort((a, b) => b.score - a.score);
+    // 太小的（箭頭、記號、字）不要當零件
+    if (parts.length > 1) { const top = parts[0].area, n0 = parts.length; for (let i = parts.length - 1; i > 0; i--) if (parts[i].area < top * 0.005 && parts[i].loops.length === 1) parts.splice(i, 1); if (parts.length < n0) stat['太小的圖形'] = n0 - parts.length }
     parts.forEach((p, i) => p.name = parts.length === 1 ? baseName : `${baseName}-${i + 1}`);
     return { parts, layers: Object.values(layers), dropped: stat, open: ch.bad, unit };
   }

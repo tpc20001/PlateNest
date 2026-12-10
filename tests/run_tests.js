@@ -85,6 +85,9 @@ ok('最小特徵 2 mm → Logo 又被濾掉', dx3.parts[0].loops.length === 4 &&
 }
 // 整齊排列＋只有一種零件＋一套一套：套數要對（之前是 0）
 { const q = { id: 'b', name: 'B', outer: P.outer, ratio: 1, rots: [0] }; const r = N.nest([q], { L: 400, W: 300, border: 5 }, { spacing: 3, mode: 'ratio', res: 0.5, neat: true, neatLevel: 2 }); ok('整齊＋一種零件：套數＝個數', r.sets === r.total && r.total > 0, `${r.sets} 套`) }
+// DXF 工程圖：A4 外框＋內框＋標題欄＋三視圖（正、側、等角）＋尺寸箭頭 → 第一個是正視圖 100×60、4 個孔
+{ const D2 = require('../core/dxf2d.js'); const r = D2.loadDxf(fs.readFileSync(__dirname + '/A4_three_views.dxf', 'latin1'), 'A4'); const p = r.parts[0];
+  ok('DXF A4 三視圖：丟掉圖框和標題欄，正視圖排第一', p.view === 'main' && Math.round(p.bbox[2] - p.bbox[0]) === 100 && Math.round(p.bbox[3] - p.bbox[1]) === 60 && p.loops.length === 5 && r.parts.length === 3, r.parts.map(q => q.view + ' ' + Math.round(q.bbox[2] - q.bbox[0]) + '×' + Math.round(q.bbox[3] - q.bbox[1])).join('、')) }
 const plan = N.planOrder([{ name: '大', cap: 800, area: 720000 }, { name: '中', cap: 334, area: 300000 }, { name: '小', cap: 120, area: 120000 }], 1000);
 ok('訂單 1000 個：最省是 中×3（多 2 個）', plan[0].use.length === 1 && plan[0].use[0].name === '中' && plan[0].use[0].k === 3 && plan[0].extra === 2, plan[0].use.map(u => u.name + '×' + u.k).join('+'));
 ok('訂單：大×2（浪費 600）排在後面', plan.findIndex(p => p.use.length === 1 && p.use[0].name === '大') > 0);

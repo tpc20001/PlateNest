@@ -1,6 +1,6 @@
 'use strict';
 /* PlateNest 畫面：電腦（Windows EXE 裡的視窗）、手機 App（之後）用同一份 */
-const VERSION = '0.0.33';
+const VERSION = '0.0.34';
 const WEB = !!window.PN_WEB;      // 網頁版（GitHub Pages）：只有排版這一頁，在自己的瀏覽器算，不存訂單；最下面直接下載 PDF／DXF
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,7 +71,9 @@ function addDxf(fid) {
   F.layers = r.layers; F.dropped = r.dropped; F.open = r.open;
   if (!r.parts.length) return alert(`${F.base}：沒找到封閉的外形（線沒有接起來？）`);
   // 工程圖常有好幾個視圖：最大的那個先勾，其他先不勾
-  r.parts.forEach((p, i) => S.parts.push(mkPart(fid, p, { use: i === 0 || r.parts.length <= 1 || p.area > r.parts[0].area * 0.5, small: p.small })));
+  // 好幾個視圖時：正視圖（有孔、面積最大）先勾；側視圖、等角視圖、其他先不勾（名稱後面標出來）
+  const VN = { iso: '（等角視圖？）', side: '（側視圖？）' };
+  r.parts.forEach((p, i) => S.parts.push(mkPart(fid, Object.assign({}, p, { name: p.name + (r.parts.length > 1 && VN[p.view] ? VN[p.view] : '') }), { use: i === 0 || (p.view === 'main' && p.area > r.parts[0].area * 0.5 && r.parts[0].view === 'main'), small: p.small })));
 }
 function mkPart(fid, p, extra) {
   return Object.assign({ id: 'p' + (++uid), fid, name: p.name, loops: p.loops, outer: p.outer, bbox: p.bbox, use: true, rots: [0], angle: 0, qty: 1, ratio: 1, min: 0, fill: true }, extra);
