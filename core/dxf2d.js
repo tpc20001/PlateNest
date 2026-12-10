@@ -165,26 +165,33 @@
     const isRect = l => { const b = bbox(l); return Math.abs(Math.abs(area2(l)) - (b[2] - b[0]) * (b[3] - b[1])) < 2e-3 * (b[2] - b[0]) * (b[3] - b[1]) };
     const PAPER = [[297, 210], [420, 297], [594, 420], [841, 594], [1189, 841], [279.4, 215.9], [431.8, 279.4], [210, 148]];
     const paper = b => { const w = Math.max(b[2] - b[0], b[3] - b[1]), h = Math.min(b[2] - b[0], b[3] - b[1]); return PAPER.some(([pw, ph]) => [1, 2, 5, 10].some(k => Math.abs(w - pw * k) < pw * k * 0.04 && Math.abs(h - ph * k) < ph * k * 0.04)) };
-    const frames = [];
+    const frames = [], framePolys = [];
     for (let k = 0; k < 4 && loops.length > 1; k++) {
       loops.sort((a, b) => Math.abs(area2(b)) - Math.abs(area2(a)));
       const big = loops[0], A = Math.abs(area2(big)), bb = bbox(big);
-      if (!isRect(big)) break;
-      const ins = loops.slice(1).filter(l => inside(l[0], big)).length;
+      // 圖框不一定是方的（框線跟標題欄的線接在一起，變成有缺角的外形）：只要它的範圍＝整張圖的範圍、而且是紙張大小，也算圖框
+      let G = [1e18, 1e18, -1e18, -1e18]; for (const l of loops) { const b = bbox(l); G = [Math.min(G[0], b[0]), Math.min(G[1], b[1]), Math.max(G[2], b[2]), Math.max(G[3], b[3])] }
+      const whole = Math.abs(bb[0] - G[0]) + Math.abs(bb[1] - G[1]) + Math.abs(bb[2] - G[2]) + Math.abs(bb[3] - G[3]) < 0.03 * Math.max(G[2] - G[0], G[3] - G[1]);
+      if (!isRect(big) && !(whole && paper(bb) && loops.length > 2)) break;
+      const inF = isRect(big) ? (l => inside(l[0], big)) : (l => { const b = bbox(l); return b[0] >= bb[0] - 1e-6 && b[1] >= bb[1] - 1e-6 && b[2] <= bb[2] + 1e-6 && b[3] <= bb[3] + 1e-6 });   // 缺角的框：用範圍判斷
+      const ins = loops.slice(1).filter(inF).length;
       if (ins < Math.max(1, (loops.length - 1) * 0.8)) break;          // 大部分圖形都在框裡（框外有零星東西也算）
-      if (ins < loops.length - 1) { const n0 = loops.length; loops = [big].concat(loops.slice(1).filter(l => inside(l[0], big))); stat['圖框外的東西'] = (stat['圖框外的東西'] || 0) + n0 - loops.length }
+      if (ins < loops.length - 1) { const n0 = loops.length; loops = [big].concat(loops.slice(1).filter(inF)); stat['圖框外的東西'] = (stat['圖框外的東西'] || 0) + n0 - loops.length }
       const rest = loops.slice(1).filter(l => !(isRect(l) && Math.abs(area2(l)) > A * 0.5));      // 裡面那一圈框不算進「填滿多少」
       const fill = rest.reduce((a, l) => a + Math.abs(area2(l)), 0) / A;
       const nextFrame = loops.length > 1 && isRect(loops[1]) && Math.abs(area2(loops[1])) > A * 0.5;
-      if (paper(bb) || nextFrame || (loops.length > 2 && fill < 0.5)) { frames.push(bb); loops.shift(); stat['圖框'] = (stat['圖框'] || 0) + 1 } else break;
+      if (paper(bb) || nextFrame || (loops.length > 2 && fill < 0.5)) { frames.push(bb); if (!isRect(big)) framePolys.push(big); loops.shift(); stat['圖框'] = (stat['圖框'] || 0) + 1 } else break;
     }
     // 標題欄、表格：貼著圖框邊的長方形格子 → 丟掉
     if (frames.length) {
       const fb = frames[frames.length - 1], fw = fb[2] - fb[0], fh = fb[3] - fb[1], eps = Math.max(fw, fh) * 0.01;
-      const touch = b => Math.abs(b[0] - fb[0]) < eps || Math.abs(b[2] - fb[2]) < eps || Math.abs(b[1] - fb[1]) < eps || Math.abs(b[3] - fb[3]) < eps;
+      // 貼著圖框（方框的四邊，或缺角圖框的任何一條邊）的 → 標題欄、表格
+      const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) };
+      const nearPoly = l => framePolys.some(F => l.some(p => F.some((a, i) => segD(p, a, F[(i + 1) % F.length]) < eps * 0.5)));
+      const touch = (b, l) => Math.abs(b[0] - fb[0]) < eps || Math.abs(b[2] - fb[2]) < eps || Math.abs(b[1] - fb[1]) < eps || Math.abs(b[3] - fb[3]) < eps || (l && framePolys.length && nearPoly(l));
       const before = loops.length, gone = new Set(), R = loops.map((l, i) => isRect(l) ? { i, b: bbox(l) } : null).filter(Boolean);
       const adj = (p, q) => { const ox = Math.min(p[2], q[2]) - Math.max(p[0], q[0]) > -eps, oy = Math.min(p[3], q[3]) - Math.max(p[1], q[1]) > -eps; return ox && oy };   // 相鄰或重疊的格子
-      loops.forEach((l, i) => { if (touch(bbox(l))) gone.add(i) });      // 貼著圖框邊的（標題欄、表格，不一定是方的）
+      loops.forEach((l, i) => { if (touch(bbox(l), l)) gone.add(i) });      // 貼著圖框邊的（標題欄、表格，不一定是方的）
       R.forEach(r => { if (gone.has(r.i)) r.t = 1 });
       for (let grow = true; grow;) { grow = false; for (const r of R) if (!gone.has(r.i) && R.some(q => gone.has(q.i) && adj(r.b, q.b))) { gone.add(r.i); grow = true } }   // 跟標題欄連在一起的格子也算
       loops = loops.filter((l, i) => !gone.has(i));
